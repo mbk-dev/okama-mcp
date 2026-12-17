@@ -349,7 +349,8 @@ preserved, and `usage` explains what each namespace supports. Use
 include `namespace` and `supports_asset_returns` (null when unknown).
 
 Search is case-insensitive; exact symbol/ticker/ISIN matches rank first, then
-exact names, prefixes and other matches. Scoped queries match punctuation
+exact names, aliases, prefixes and other matches. Aliases can add catalog hits
+that do not literally match the query. Scoped queries match punctuation
 literally. With `oldest_first=true`, date order takes precedence. Symbol order
 breaks ties. Results are ordered before paging: repeat the same query and filters
 with `offset=next_offset` until `has_more=false`. `count` describes all filtered

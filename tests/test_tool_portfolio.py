@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
@@ -310,20 +312,40 @@ class TestServerRegistration:
         assert "get_cagr_probability" in names
 
 
-@pytest.mark.parametrize("symbol,alternative", [("IMOEX.INDX", "MCFTR.INDX"), ("FIND12M20.INDX", "OKID.INDX"), ("MCFTR.INDX", None), ("OKID.INDX", None), ("IMOEXX.INDX", None)])
+@pytest.mark.parametrize(
+    "symbol,alternative",
+    [
+        ("IMOEX.INDX", "MCFTR.INDX"),
+        ("FIND12M20.INDX", "OKID.INDX"),
+        ("MCFTR.INDX", None),
+        ("OKID.INDX", None),
+        ("IMOEXX.INDX", None),
+    ],
+)
 def test_proxy_warnings(symbol: str, alternative: str | None) -> None:
     spec = {"assets": [symbol, "GLD.US"], "weights": [0.5, 0.5]}
-    with patch("okama_mcp.tools.portfolio.ok.Portfolio", return_value=_make_portfolio_mock()):
+    with patch("okama_mcp.tools.portfolio.ok.Portfolio", return_value=_make_portfolio_mock()) as constructor:
         result = pf_tool.analyze_portfolio(spec)
     assert result["spec"]["assets"] == spec["assets"]
+    assert constructor.call_args.kwargs["assets"] == [symbol, "GLD.US"]
     if alternative:
         assert alternative in str(result["warnings"])
     else:
         assert not result.get("warnings")
 
 
-@pytest.mark.parametrize("tool", [pf_tool.analyze_portfolio, pf_tool.get_portfolio_drawdowns, pf_tool.get_portfolio_var_cvar, pf_tool.get_portfolio_wealth_index, pf_tool.get_rolling_cagr, pf_tool.get_cagr_probability])
-def test_nested_proxy_warnings_are_deduplicated(tool) -> None:
+@pytest.mark.parametrize(
+    "tool",
+    [
+        pf_tool.analyze_portfolio,
+        pf_tool.get_portfolio_drawdowns,
+        pf_tool.get_portfolio_var_cvar,
+        pf_tool.get_portfolio_wealth_index,
+        pf_tool.get_rolling_cagr,
+        pf_tool.get_cagr_probability,
+    ],
+)
+def test_nested_proxy_warnings_are_deduplicated(tool: Callable[..., dict[str, Any]]) -> None:
     spec = pf_tool._validate({"assets": ["IMOEX.INDX", {"assets": ["IMOEX.INDX", "FIND12M20.INDX"]}]})
     with patch.object(pf_tool, "_get_portfolio", return_value=(spec, _make_portfolio_mock())):
         result = tool(spec)

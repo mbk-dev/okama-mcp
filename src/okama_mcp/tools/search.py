@@ -150,9 +150,10 @@ def search_assets(
     Parameters
     ----------
     query : str
-        Literal free-text query (case-insensitive). Exact identifiers and names
-        rank before prefix/substring matches. Examples: 'gold', 'SPY', 'Apple',
-        'Сбербанк', 'US78462F1030'. Leave empty only with ``namespace`` to
+        Case-insensitive free-text query. Exact identifiers and names rank first,
+        followed by aliases, then prefix/substring matches. Aliases may add
+        catalog hits that do not literally match the query. Examples: 'gold', 'SPY',
+        'Apple', 'Сбербанк', 'US78462F1030'. Leave empty only with ``namespace`` to
         browse that namespace.
     namespace : str, optional
         Restrict the search to one namespace (e.g. 'US', 'MOEX', 'XETR').

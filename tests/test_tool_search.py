@@ -344,40 +344,60 @@ class TestNamespaceCapabilities:
         assert by_symbol["OKID.INDX"]["supports_asset_returns"] is True
         assert by_symbol["FUTURE.NEW"]["supports_asset_returns"] is None
 
+
 class TestIndexGuidance:
     @pytest.fixture
     def catalog(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        frame = pd.DataFrame([
-            {"symbol": "IMOEX.INDX", "name": "MOEX Russia", "type": "Index", "first_date": "2000-01-01"},
-            {"symbol": "MCFTR.INDX", "name": "Total return", "type": "Index", "first_date": "1998-01-01"},
-            {"symbol": "OKID.INDX", "name": "Deposit return", "type": "Index", "first_date": "2001-01-01"},
-            {"symbol": "FIND12M20.INDX", "name": "Deposit rates", "type": "Index", "first_date": "2002-01-01"},
-            {"symbol": "MOEX.MOEX", "name": "МосБиржа", "type": "Stock", "first_date": "2010-01-01"},
-        ])
+        frame = pd.DataFrame(
+            [
+                {"symbol": "IMOEX.INDX", "name": "MOEX Russia", "type": "Index", "first_date": "2000-01-01"},
+                {"symbol": "MCFTR.INDX", "name": "Total return", "type": "Index", "first_date": "1998-01-01"},
+                {"symbol": "OKID.INDX", "name": "Deposit return", "type": "Index", "first_date": "2001-01-01"},
+                {"symbol": "FIND12M20.INDX", "name": "Deposit rates", "type": "Index", "first_date": "2002-01-01"},
+                {"symbol": "MOEX.MOEX", "name": "МосБиржа", "type": "Stock", "first_date": "2010-01-01"},
+            ]
+        )
+
         def search(query: str, namespace: str | None = None, response_format: str = "frame") -> pd.DataFrame:
             if namespace:
-                return frame[frame.symbol.str.endswith('.' + namespace)]
-            return frame[frame.astype(str).apply(lambda col: col.str.contains(query, case=False, regex=False)).any(axis=1)]
+                return frame[frame.symbol.str.endswith("." + namespace)]
+            return frame[
+                frame.astype(str).apply(lambda col: col.str.contains(query, case=False, regex=False)).any(axis=1)
+            ]
+
         monkeypatch.setattr(search_tool.ok, "search", search)
 
     def test_ticker_guidance(self, catalog: None) -> None:
         row = search_tool.search_assets("IMOEX", limit=1)["results"][0]
-        assert row["total_return_alternatives"] == {"gross": "MCFTR.INDX", "net_russian": "MCFTRR.INDX", "net_foreign": "MCFTRN.INDX"}
-        assert 'search_assets' in row['guidance']
-        assert 'OKID' in search_tool.search_assets('FIND12M20')['results'][0]['guidance']
+        assert row["total_return_alternatives"] == {
+            "gross": "MCFTR.INDX",
+            "net_russian": "MCFTRR.INDX",
+            "net_foreign": "MCFTRN.INDX",
+        }
+        assert 'search_assets(query="MCFTR.INDX")' in row["guidance"]
+        assert "Excludes dividends" in row["guidance"]
+        rate_guidance = search_tool.search_assets("FIND12M20")["results"][0]["guidance"]
+        assert "deposit rate level" in rate_guidance
+        assert "OKID" in rate_guidance
+
+    def test_namespace_guidance(self) -> None:
+        with patch.object(search_tool, "_get_namespaces", return_value={"INDX": "Indices"}):
+            guidance = search_tool.list_namespaces()["usage"]["INDX"]["guidance"]
+        assert "price, rate and total return" in guidance
+        assert "check each symbol" in guidance
 
     def test_proxy_aliases(self, catalog: None) -> None:
-        for query in ['вклад', 'вклады', 'депозит', 'депозиты', 'bank deposit', 'deposit', 'deposits']:
-            assert search_tool.search_assets(query)['results'][0]['symbol'] == 'OKID.INDX'
-            assert search_tool.search_assets(query, namespace='INDX')['results'][0]['symbol'] == 'OKID.INDX'
-        for query in ['МосБиржа', 'Russian equities', 'акции РФ']:
-            rows = search_tool.search_assets(query)['results']
-            assert 'MCFTR.INDX' in [r['symbol'] for r in rows]
-        assert 'MOEX.MOEX' in [r['symbol'] for r in search_tool.search_assets('МосБиржа')['results']]
-        rows = [search_tool.search_assets('МосБиржа', limit=1, offset=i)['results'][0]['symbol'] for i in range(2)]
+        for query in ["вклад", "вклады", "депозит", "депозиты", "bank deposit", "deposit", "deposits"]:
+            assert search_tool.search_assets(query)["results"][0]["symbol"] == "OKID.INDX"
+            assert search_tool.search_assets(query, namespace="INDX")["results"][0]["symbol"] == "OKID.INDX"
+        for query in ["МосБиржа", "Russian equities", "акции РФ"]:
+            rows = search_tool.search_assets(query)["results"]
+            assert "MCFTR.INDX" in [r["symbol"] for r in rows]
+        assert "MOEX.MOEX" in [r["symbol"] for r in search_tool.search_assets("МосБиржа")["results"]]
+        rows = [search_tool.search_assets("МосБиржа", limit=1, offset=i)["results"][0]["symbol"] for i in range(2)]
         assert len(set(rows)) == 2
-        assert search_tool.search_assets('МосБиржа', oldest_first=True)['results'][0]['symbol'] == 'MCFTR.INDX'
-        assert search_tool.search_assets('вклад', namespace='MOEX')['results'] == []
+        assert search_tool.search_assets("МосБиржа", oldest_first=True)["results"][0]["symbol"] == "MCFTR.INDX"
+        assert search_tool.search_assets("вклад", namespace="MOEX")["results"] == []
         assert search_tool.search_assets('вклад', asset_type='ETF')['results'] == []
 
     def test_verified_rate_family_and_lookalikes(self) -> None:

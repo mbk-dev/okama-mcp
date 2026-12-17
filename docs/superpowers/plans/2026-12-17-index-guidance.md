@@ -33,7 +33,7 @@ No new tools, dependencies, financial calculations or client memory changes. Nev
 - [x] Add test_proxy_warnings in tests/test_tool_portfolio.py and tests/test_tool_frontier.py. Assert `"MCFTR.INDX" in str(result["warnings"])` for IMOEX, OKID for FIND, unchanged input symbols and no warnings for MCFTR, OKID or unknown lookalikes.
 - [x] Run `uv run pytest -q tests/test_tool_{portfolio,frontier}.py` and confirm missing warnings.
 - [x] In src/okama_mcp/discovery.py implement `proxy_warnings(symbols: Iterable[str]) -> dict[str, list[str]]` from Task 1 guidance. Include optional warnings once per affected symbol in src/okama_mcp/tools/portfolio.py and src/okama_mcp/tools/frontier.py. Document lookup and warning examples in README.md.
-- [x] Repeat focused checks. Run `uv run pytest -q` and `uv run ruff check .` expecting exit zero. Replay issue 31 via local stdio against live data and record observed symbols and warnings. Commit verified changes.
+- [ ] Repeat focused checks. Run `uv run pytest -q` and `uv run ruff check .` expecting exit zero. Replay issue 31 via local stdio against live data and record observed symbols and warnings. Commit verified changes.
 
 ## Verification at 13d0e2b
 
