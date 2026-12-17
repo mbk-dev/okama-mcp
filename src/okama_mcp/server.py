@@ -28,7 +28,7 @@ def create_server(language: str = "en") -> FastMCP:
             "Start with list_namespaces to see asset versus macro capabilities and supported tools. "
             "RATE, INFL and RATIO contain macro series, not portfolio assets: use get_central_bank_rate, "
             "get_inflation or get_indicator respectively. A deposit-rate series such as RUS_RUB.RATE "
-            "is different from an investment-return index such as OKID.INDX; do not substitute them. "
+            "is different from an investment-return index such as OKID.INDX; do not substitute them. Check alternatives before asserting that a suitable index is absent. "
             "Use search_assets to discover ticker symbols, filter asset types, or find the "
             "oldest history in a namespace (e.g. 'GLD.US', 'VNQ.US'); "
             "follow next_offset while has_more is true to browse the full filtered catalog. "

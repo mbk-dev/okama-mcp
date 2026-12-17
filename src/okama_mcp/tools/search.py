@@ -16,12 +16,19 @@ import pandas as pd
 from fastmcp import FastMCP
 from pydantic import Field
 
-from okama_mcp.discovery import namespace_usage, reject_macro_symbols, symbol_namespace
+from okama_mcp.discovery import index_guidance, namespace_usage, reject_macro_symbols, symbol_namespace
 from okama_mcp.errors import OkamaMcpError, PublicInputError, translates_okama_errors
 from okama_mcp.serialization import value_to_json
 
 MAX_RESULTS = 50
 _VALID_KINDS = ("all", "assets", "macro")
+_ALIASES = {
+    "вклад": "OKID.INDX", "депозит": "OKID.INDX", "bank deposit": "OKID.INDX",
+    "мосбиржа": "MCFTR.INDX", "индекс мосбиржи": "MCFTR.INDX",
+    "russian equities": "MCFTR.INDX", "акции рф": "MCFTR.INDX",
+    "вклады": "OKID.INDX", "депозиты": "OKID.INDX",
+    "deposit": "OKID.INDX", "deposits": "OKID.INDX",
+}
 
 
 # ---------------------------------------------------------------------------
@@ -81,7 +88,7 @@ def _order_search(frame: pd.DataFrame, query: str, oldest_first: bool) -> pd.Dat
     if frame.empty:
         return frame
     columns = _search_columns(frame)
-    rank = pd.Series(3, index=frame.index)
+    rank = pd.Series(3.0, index=frame.index)
     if query:
         value = query.casefold()
         for values in columns.values():
@@ -90,6 +97,9 @@ def _order_search(frame: pd.DataFrame, query: str, oldest_first: bool) -> pd.Dat
             rank.loc[columns[name].eq(value)] = 1
         for name in ("symbol", "ticker", "isin"):
             rank.loc[columns[name].eq(value)] = 0
+    alias = _ALIASES.get(query.casefold())
+    if alias:
+        rank.loc[(columns["symbol"] == alias.casefold()) & (rank > 1)] = 1.5
     ordering = pd.DataFrame({"symbol": columns["symbol"], "rank": rank}, index=frame.index)
     keys = ["rank", "symbol"] if query else ["symbol"]
     if oldest_first:
@@ -156,6 +166,12 @@ def search_assets(
         raise PublicInputError("offset must be non-negative")
 
     df = _search_candidates(query, namespace)
+    alias = _ALIASES.get(query.casefold())
+    if alias and (namespace is None or namespace == "INDX"):
+        catalog = ok.search("", namespace="INDX", response_format="frame").copy()
+        if "symbol" in catalog:
+            matched = catalog.loc[catalog["symbol"].astype("string").str.upper() == alias]
+            df = pd.concat([df, matched], ignore_index=True).drop_duplicates(subset="symbol")
     if asset_type is not None:
         if "type" not in df.columns:
             raise OkamaMcpError("okama search results do not include a type field")
@@ -169,6 +185,7 @@ def search_assets(
     assets, macro = _get_assets_namespaces(), _get_macro_namespaces()
     for row in rows:
         code = symbol_namespace(str(row.get("symbol", "")))
+        row.update(index_guidance(str(row.get("symbol", ""))))
         row["namespace"] = code or None
         row["supports_asset_returns"] = namespace_usage(code, assets, macro)["supports_asset_returns"]
     return {
