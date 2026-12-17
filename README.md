@@ -33,9 +33,9 @@ require a compatible Planner companion and a configured local stdio installation
 
 ## Install
 
-Requires Python ≥ 3.11, okama ≥ 4.0.0 and `okama-planner[reports]>=0.5.1,<0.6.0`.
-[MCP 3.1.0](https://pypi.org/project/okama-mcp/3.1.0/) and
-[Planner 0.5.1](https://pypi.org/project/okama-planner/0.5.1/) are available on PyPI.
+Requires Python ≥ 3.11, okama ≥ 4.1.2 and `okama-planner[reports]>=0.5.2,<0.6.0`.
+[MCP 3.2.0](https://pypi.org/project/okama-mcp/3.2.0/) and
+[Planner 0.5.2](https://pypi.org/project/okama-planner/0.5.2/) are available on PyPI.
 
 **Client data modes:** local MCP defaults to anonymous reads.
 `client_data_mode_set({"mode":"personal_data"})` enables full client CRUD.
@@ -263,6 +263,13 @@ portfolio against gold, or put a sub-portfolio on the efficient frontier.
 | `get_monte_carlo_cash_flow(portfolio, mc, cashflow, discounting?)` | Monte Carlo distribution of future cash flows over time (percentile bands). |
 
 The `mc` argument accepts `distribution_parameters` to override the fitted distribution (e.g. a fixed Student-t `df`); see the MCSpec shape below.
+
+### Household planning
+
+| Tool | Purpose |
+|---|---|
+| `planner_forecast(request, language="en")` | Forecast a household budget, goals and retirement spending. Supply monthly return samples for an offline forecast. |
+| `planner_compare_modes(baseline, variant, language="en")` | Compare a shared portfolio with separate goal portfolios using the same household inputs, return history and simulation settings. |
 
 ### Financial plan (multi-stage)
 

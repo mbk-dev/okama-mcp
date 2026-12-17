@@ -5,7 +5,7 @@ never execute SQL, inspect schema or implement their own deletion cascade.
 
 ## Installation
 
-MCP 3.1.0 requires `okama-planner[reports]>=0.5.1,<0.6.0`, which resolves from PyPI.
+MCP 3.2.0 requires `okama-planner[reports]>=0.5.2,<0.6.0`, which resolves from PyPI.
 Local client tools use `okama_planner.ai.PlannerClientAccess`; the companion's public
 Python API is the only path to the database:
 
