@@ -15,10 +15,11 @@ from fastmcp import FastMCP
 from pydantic import ValidationError
 
 from okama_mcp.cache import SpecCache, make_key
+from okama_mcp.discovery import proxy_warnings
 from okama_mcp.errors import OkamaMcpError, translates_okama_errors
 from okama_mcp.schemas import FrontierSpec
 from okama_mcp.serialization import dataframe_to_json, value_to_json
-from okama_mcp.tools.portfolio import _resolve_assets
+from okama_mcp.tools.portfolio import _asset_symbols, _resolve_assets
 
 _VALID_ROR_KINDS = ("cagr", "mean_return")
 _MDP_METRIC_KEYS = ("CAGR", "Risk", "Diversification ratio")
@@ -92,6 +93,7 @@ def build_efficient_frontier(frontier: FrontierSpec) -> dict[str, Any]:
     """
     spec, ef = _get_frontier(frontier)
     return {
+        **proxy_warnings(_asset_symbols(spec.assets)),
         "spec": spec.model_dump(),
         "symbols": list(getattr(ef, "symbols", spec.assets)),
         "ccy": getattr(ef, "currency", spec.ccy),
@@ -130,6 +132,7 @@ def get_tangency_portfolio(
     ror = float(raw["Rate_of_return"])
     sharpe = (ror - rf_return) / risk if risk else None
     return {
+        **proxy_warnings(_asset_symbols(spec.assets)),
         "weights": _weights_dict(symbols, raw["Weights"]),
         "rate_of_return": value_to_json(ror),
         "risk": value_to_json(risk),
@@ -150,6 +153,7 @@ def get_min_variance_portfolio(frontier: FrontierSpec) -> dict[str, Any]:
     symbols = list(getattr(ef, "symbols", spec.assets))
     risk, ror = ef.gmv_annual_values
     return {
+        **proxy_warnings(_asset_symbols(spec.assets)),
         "weights": _weights_dict(symbols, ef.gmv_annual_weights),
         "risk": value_to_json(float(risk)),
         "rate_of_return": value_to_json(float(ror)),
@@ -176,6 +180,7 @@ def get_most_diversified_portfolio(
         if k not in _MDP_METRIC_KEYS
     }
     return {
+        **proxy_warnings(_asset_symbols(spec.assets)),
         "weights": weights,
         "cagr": value_to_json(float(raw["CAGR"])),
         "risk": value_to_json(float(raw["Risk"])),

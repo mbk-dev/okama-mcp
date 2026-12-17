@@ -16,7 +16,7 @@ from fastmcp import FastMCP
 from pydantic import ValidationError
 
 from okama_mcp.cache import SpecCache, make_key
-from okama_mcp.discovery import reject_macro_symbols
+from okama_mcp.discovery import proxy_warnings, reject_macro_symbols
 from okama_mcp.errors import OkamaMcpError, translates_okama_errors
 from okama_mcp.schemas import PortfolioSpec
 import pandas as pd
@@ -52,6 +52,16 @@ def _validate(spec: PortfolioSpec | dict[str, Any]) -> PortfolioSpec:
         return PortfolioSpec.model_validate(spec)
     except ValidationError as exc:
         raise OkamaMcpError(f"Invalid portfolio spec: {exc.errors()}") from exc
+
+
+def _asset_symbols(assets: list[Any]) -> list[str]:
+    symbols = []
+    for asset in assets:
+        if isinstance(asset, PortfolioSpec):
+            symbols.extend(_asset_symbols(asset.assets))
+        else:
+            symbols.append(asset)
+    return symbols
 
 
 def _resolve_assets(assets: list[Any]) -> list[Any]:
@@ -160,6 +170,7 @@ def analyze_portfolio(
     """
     spec, pf = _get_portfolio(portfolio)
     return {
+        **proxy_warnings(_asset_symbols(spec.assets)),
         "spec": spec.model_dump(),
         "weights": _weights_dict(pf, spec),
         "ccy": getattr(pf, "currency", spec.ccy),
@@ -185,7 +196,7 @@ def get_portfolio_drawdowns(portfolio: PortfolioSpec) -> dict[str, Any]:
 
     Drawdown is the percentage decline from a previous peak in the wealth index.
     """
-    _spec, pf = _get_portfolio(portfolio)
+    spec, pf = _get_portfolio(portfolio)
     dd_series = pf.drawdowns
     recovery = getattr(pf, "recovery_period", None)
 
@@ -195,6 +206,7 @@ def get_portfolio_drawdowns(portfolio: PortfolioSpec) -> dict[str, Any]:
     )
 
     out: dict[str, Any] = {
+        **proxy_warnings(_asset_symbols(spec.assets)),
         "max_drawdown": max_dd,
         "max_recovery_months": max_recovery,
         "drawdowns": series_to_json(dd_series),
@@ -224,10 +236,11 @@ def get_portfolio_var_cvar(
     if time_frame < 1:
         raise OkamaMcpError(f"time_frame must be >= 1 month, got {time_frame}")
 
-    _spec, pf = _get_portfolio(portfolio)
+    spec, pf = _get_portfolio(portfolio)
     var = pf.get_var_historic(time_frame=time_frame, level=level)
     cvar = pf.get_cvar_historic(time_frame=time_frame, level=level)
     return {
+        **proxy_warnings(_asset_symbols(spec.assets)),
         "var": value_to_json(var),
         "cvar": value_to_json(cvar),
         "time_frame_months": time_frame,
@@ -245,9 +258,10 @@ def get_portfolio_wealth_index(
     okama returns a DataFrame: the portfolio column plus an accumulated-inflation
     column when the spec has ``inflation: true``.
     """
-    _spec, pf = _get_portfolio(portfolio)
+    spec, pf = _get_portfolio(portfolio)
     wi = pf.wealth_index
     return {
+        **proxy_warnings(_asset_symbols(spec.assets)),
         "currency": getattr(pf, "currency", None),
         "wealth_index": dataframe_to_json(wi, full=full),
     }
@@ -267,9 +281,10 @@ def get_rolling_cagr(
     """
     if window_months < 1:
         raise OkamaMcpError("window_months must be a positive number of months")
-    _spec, pf = _get_portfolio(portfolio)
+    spec, pf = _get_portfolio(portfolio)
     df = pf.get_rolling_cagr(window=window_months, real=real)
     return {
+        **proxy_warnings(_asset_symbols(spec.assets)),
         "window_months": window_months,
         "real": real,
         "rolling_cagr": dataframe_to_json(df),
@@ -290,9 +305,10 @@ def get_cagr_probability(
     """
     if years < 1:
         raise OkamaMcpError("years must be a positive integer")
-    _spec, pf = _get_portfolio(portfolio)
+    spec, pf = _get_portfolio(portfolio)
     rank = float(pf.percentile_inverse_cagr(years=years, score=cagr_target))
     return {
+        **proxy_warnings(_asset_symbols(spec.assets)),
         "years": years,
         "cagr_target": cagr_target,
         "percentile_rank": rank,

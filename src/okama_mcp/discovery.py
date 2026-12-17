@@ -48,6 +48,16 @@ def index_guidance(symbol: str) -> dict[str, Any]:
     return {}
 
 
+def proxy_warnings(symbols: Iterable[str]) -> dict[str, list[str]]:
+    """Return advisory warnings once per recognized input symbol."""
+    warnings = []
+    for symbol in dict.fromkeys(s.strip().upper() for s in symbols):
+        guidance = index_guidance(symbol)
+        if guidance.get("series_kind") in {"price_index", "deposit_rate"}:
+            warnings.append(f"{symbol}: {guidance['guidance']} Inputs are unchanged.")
+    return {"warnings": warnings} if warnings else {}
+
+
 def reject_macro_symbols(symbols: Iterable[str]) -> None:
     """Reject known macro series before passing asset inputs to okama.
 

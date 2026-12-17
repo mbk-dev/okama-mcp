@@ -365,6 +365,15 @@ symbol with the appropriate next call; they never replace it with an index.
 Discover the intended index separately before comparing returns. Unknown upstream
 namespaces have no advertised MCP routes until support is implemented.
 
+For performance comparisons, prefer a total return index. For example,
+`search_assets(query="IMOEX.INDX", limit=1)` identifies a price index excluding
+dividends and points to `search_assets(query="MCFTR.INDX")`; deposit searches
+such as `search_assets(query="вклад", namespace="INDX")` suggest `OKID.INDX`.
+Search by ticker and Russian and English concepts before concluding an index is
+unavailable. Aliases and suggestions do not change inputs. Portfolio and frontier
+calculations using IMOEX or a FIND deposit-rate series return advisory warnings
+with alternatives; the calculation still uses the supplied symbols.
+
 ## Spec shapes
 
 The complex tools accept JSON objects described by complete Pydantic-generated
