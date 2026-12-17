@@ -389,3 +389,25 @@ class TestIndexGuidance:
                 assert "OKID.INDX" in guidance and "OKID10.INDX" in guidance
         for symbol in ("FIND12M21.INDX", "FIND12M20.US", "IMOEX.US", "FIND12M20X.INDX"):
             assert index_guidance(symbol) == {}
+
+    def test_alias_catalog_failure_preserves_hits_but_not_false_empty(self) -> None:
+        def backend(query: str, namespace: str | None = None, response_format: str = "frame") -> pd.DataFrame:
+            if namespace == "INDX":
+                raise ValueError("catalog unavailable")
+            if query == "МосБиржа":
+                return pd.DataFrame([{"symbol": "MOEX.MOEX", "name": "МосБиржа"}])
+            return pd.DataFrame(columns=["symbol", "name"])
+        with patch.object(search_tool.ok, "search", side_effect=backend):
+            assert search_tool.search_assets("МосБиржа")["results"][0]["symbol"] == "MOEX.MOEX"
+            with pytest.raises(OkamaMcpError):
+                search_tool.search_assets("вклад")
+
+    def test_overlapping_alias_pages_and_scoped_single_fetch(self, catalog: None) -> None:
+        with patch.object(search_tool.ok, "search", wraps=search_tool.ok.search) as backend:
+            first = search_tool.search_assets("deposit", namespace="INDX", limit=1)
+            assert backend.call_count == 1
+        second = search_tool.search_assets("deposit", namespace="INDX", limit=1, offset=1)
+        symbols = [row["symbol"] for row in first["results"] + second["results"]]
+        assert first["count"] == 2
+        assert len(set(symbols)) == 2
+        assert search_tool.search_assets("МосБиржа")["results"][0]["symbol"] == "MOEX.MOEX"

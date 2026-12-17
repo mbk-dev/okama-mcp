@@ -111,6 +111,31 @@ def _order_search(frame: pd.DataFrame, query: str, oldest_first: bool) -> pd.Dat
     return frame.loc[order]
 
 
+def _expanded_candidates(query: str, namespace: str | None) -> tuple[pd.DataFrame, Exception | None]:
+    """Merge alias rows while retaining successful literal matches on failure."""
+    alias = _ALIASES.get(query.casefold())
+    catalog_error: Exception | None = None
+    if alias and namespace == "INDX":
+        catalog = _search_candidates("", namespace)
+        mask = pd.Series(False, index=catalog.index)
+        for values in _search_columns(catalog).values():
+            mask |= values.str.contains(query.casefold(), regex=False)
+        df = catalog.loc[mask]
+    else:
+        df = _search_candidates(query, namespace)
+    if alias and (namespace is None or namespace == "INDX"):
+        if namespace is None:
+            try:
+                catalog = ok.search("", namespace="INDX", response_format="frame").copy()
+            except Exception as exc:  # noqa: BLE001 — preserve successful literal results
+                catalog_error = exc
+                catalog = pd.DataFrame()
+        if "symbol" in catalog:
+            matched = catalog.loc[catalog["symbol"].astype("string").str.upper() == alias]
+            df = pd.concat([df, matched], ignore_index=True).drop_duplicates(subset="symbol")
+    return df, catalog_error
+
+
 @translates_okama_errors
 def search_assets(
     query: str = "",
@@ -165,18 +190,14 @@ def search_assets(
     if offset < 0:
         raise PublicInputError("offset must be non-negative")
 
-    df = _search_candidates(query, namespace)
-    alias = _ALIASES.get(query.casefold())
-    if alias and (namespace is None or namespace == "INDX"):
-        catalog = ok.search("", namespace="INDX", response_format="frame").copy()
-        if "symbol" in catalog:
-            matched = catalog.loc[catalog["symbol"].astype("string").str.upper() == alias]
-            df = pd.concat([df, matched], ignore_index=True).drop_duplicates(subset="symbol")
+    df, catalog_error = _expanded_candidates(query, namespace)
     if asset_type is not None:
         if "type" not in df.columns:
             raise OkamaMcpError("okama search results do not include a type field")
         types = df["type"].astype("string").str.casefold()
         df = df.loc[types == asset_type.casefold()]
+    if df.empty and catalog_error is not None:
+        raise catalog_error
     df = _order_search(df, query, oldest_first)
 
     total = int(len(df))
@@ -188,7 +209,7 @@ def search_assets(
         row.update(index_guidance(str(row.get("symbol", ""))))
         row["namespace"] = code or None
         row["supports_asset_returns"] = namespace_usage(code, assets, macro)["supports_asset_returns"]
-    return {
+    result = {
         "count": total,
         "truncated": len(rows) < total,
         "results": [{k: value_to_json(v) for k, v in row.items()} for row in rows],
@@ -197,6 +218,9 @@ def search_assets(
         "has_more": has_more,
         "next_offset": offset + len(rows) if has_more else None,
     }
+    if catalog_error is not None:
+        result["guidance"] = "Index alias lookup failed; results may be incomplete. Retry the search."
+    return result
 
 
 @translates_okama_errors
