@@ -143,7 +143,12 @@ def get_tangency_portfolio(
     Parameters
     ----------
     rf_return : float, default 0.0
-        Risk-free rate of return used to compute the Sharpe ratio.
+        Annual risk-free rate for the Sharpe ratio, as a decimal (0.10 = 10%).
+        For historical analysis, a bank deposit index in the same currency
+        over the same period can serve as a proxy (e.g. OKID.INDX for RUB).
+        Match rate_of_return: use the index CAGR for 'cagr' or its annualized
+        arithmetic mean return for 'mean_return'. State the chosen rate, source
+        and assumptions.
     rate_of_return : {'cagr', 'mean_return'}, default 'cagr'
         Definition of return used in the objective function. CAGR (geometric
         mean) is the more conservative choice; 'mean_return' uses arithmetic

@@ -163,10 +163,17 @@ def analyze_portfolio(
 ) -> dict[str, Any]:
     """Backtest summary for a portfolio: CAGR, risk, drawdowns, describe table.
 
-    ``rf_return`` is the risk-free rate for the Sharpe ratio; ``t_return`` the
-    target return for the Sortino ratio. ``portfolio`` must match
-    :class:`PortfolioSpec` (``assets`` entries may be tickers or nested portfolio
-    objects).
+    ``t_return`` is the target return for the Sortino ratio. ``portfolio`` must match
+    :class:`PortfolioSpec` (``assets`` entries may be tickers or nested portfolio objects).
+
+    Parameters
+    ----------
+    rf_return : float, default 0.0
+        Annual risk-free rate for the Sharpe ratio, as a decimal (0.10 = 10%).
+        For historical analysis, a bank deposit index in the same currency
+        over the same period can serve as a proxy (e.g. OKID.INDX for RUB).
+        Use its annualized arithmetic mean return to match the Sharpe calculation.
+        State the chosen rate, source and assumptions.
     """
     spec, pf = _get_portfolio(portfolio)
     return {
