@@ -55,7 +55,7 @@ async def acceptance(fixtures: Path, output: Path, live: bool = False) -> None:
         names = {tool.name for tool in await client.list_tools()}
         assert {"planner_forecast", "planner_compare_modes", "client_list", "client_load_plan",
                 "client_forecast", "planner_export_report", "finplan_forecast", "finplan_backtest"} <= names
-        assert len(names) == 70, sorted(names)
+        assert len(names) == 94, sorted(names)
         forecast = data(await client.call_tool_mcp("planner_forecast", {"request": request}))
         assert "privacy_proof" in forecast
         comparison = data(await client.call_tool_mcp("planner_compare_modes", {
@@ -109,7 +109,7 @@ async def acceptance(fixtures: Path, output: Path, live: bool = False) -> None:
                                        cwd=str(output), log_file=output / "personal-server.log")
     async with Client(personal_transport) as client:
         personal_names = {tool.name for tool in await client.list_tools()}
-        assert len(personal_names) == 70
+        assert len(personal_names) == 94
         assert data(await client.call_tool_mcp("client_data_mode_get", {})) == {"mode": "personal_data"}
         visible = await client.call_tool_mcp("client_get", {"code": code})
         assert not visible.is_error and MARKER in visible.model_dump_json()
@@ -136,7 +136,7 @@ async def acceptance(fixtures: Path, output: Path, live: bool = False) -> None:
                                      cwd=str(output), log_file=output / "public-server.log")
     async with Client(public_transport) as client:
         public_names = {tool.name for tool in await client.list_tools()}
-        assert len(public_names) == 52
+        assert len(public_names) == 76
         assert "planner_forecast" in public_names and "planner_compare_modes" in public_names
         assert "client_list" not in public_names and "planner_export_report" not in public_names
     receipt = {"versions": versions, "installed_modules": installed, "tool_count": len(names),

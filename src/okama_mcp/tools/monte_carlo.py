@@ -6,14 +6,14 @@ schedule), simulate N future wealth paths and return digestible statistics —
 percentile bands of wealth over time, terminal-wealth distribution, and
 survival metrics.
 
-Critically we do **not** return the full N_months × N_scenarios matrix. For a
+By default we omit the full N_months × N_scenarios matrix. For a
 typical 25-year × 500-scenario run that's 150_000 floats. We compress to the
 percentiles the caller asked for (default 5/50/95) plus scalars.
 """
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 import okama as ok
 import pandas as pd
@@ -28,11 +28,13 @@ from okama_mcp.schemas import (
     CutIfDrawdownCashflow,
     IndexationCashflow,
     MCSpec,
+    ScenarioCount,
+    SurvivalThreshold,
     PercentageCashflow,
     TimeSeriesCashflow,
     VanguardDynamicCashflow,
 )
-from okama_mcp.serialization import series_to_json, value_to_json
+from okama_mcp.serialization import series_to_json, to_json, value_to_json
 from okama_mcp.tools.portfolio import _get_portfolio
 
 _WITHDRAWAL_GOALS = ("maintain_balance_pv", "maintain_balance_fv", "survival_period")
@@ -263,8 +265,15 @@ def monte_carlo_forecast(
     portfolio: PortfolioSpec,
     mc: MCSpec,
     cashflow: CashflowSpec,
+    discounting: Literal["fv", "pv"] = "fv",
+    discount_rate: float | None = None,
+    scenario_count: ScenarioCount = 0,
+    threshold: SurvivalThreshold = 0.0,
 ) -> dict[str, Any]:
     """Forward-looking Monte Carlo forecast for a portfolio with cash flows.
+
+    Set discounting to pv for present values. threshold is a fraction of initial capital.
+    scenario_count includes the first N wealth paths and IRRs. Set mc.random_seed for reproducibility.
 
     Parameters
     ----------
@@ -283,13 +292,13 @@ def monte_carlo_forecast(
     (distribution stats of final values), and ``survival`` (% of scenarios with
     positive terminal wealth, plus survival-period quantiles in years).
     """
-    pf, mc_spec = _prepare_dcf(portfolio, mc, cashflow)
-
-    mc_wealth = pf.dcf.monte_carlo_wealth(discounting="fv", include_negative_values=True)
-    survival = pf.dcf.monte_carlo_survival_period(threshold=0)
+    pf, mc_spec = _prepare_dcf(portfolio, mc, cashflow, discount_rate)
+    mc_wealth = pf.dcf.monte_carlo_wealth(discounting=discounting, include_negative_values=True)
+    survival = pf.dcf.monte_carlo_survival_period(threshold=threshold)
     irr_series = pf.dcf.monte_carlo_irr()
-
-    return {
+    result = {
+        "discounting": discounting,
+        "threshold": threshold,
         "portfolio_spec": portfolio,
         "mc_spec": mc_spec.model_dump(),
         "cashflow_spec": _validate_cashflow(cashflow).model_dump(),
@@ -309,6 +318,12 @@ def monte_carlo_forecast(
             "mean": value_to_json(float(irr_series.mean())),
         },
     }
+    if scenario_count:
+        result["scenarios"] = {
+            "wealth": to_json(mc_wealth.iloc[:, :scenario_count]),
+            "irr": to_json(irr_series.iloc[:scenario_count]),
+        }
+    return result
 
 
 @translates_okama_errors
@@ -323,6 +338,7 @@ def find_the_largest_withdrawals_size(
     threshold: float = 0.0,
     tolerance_rel: float = 0.1,
     iter_max: int = 20,
+    include_solutions: bool = False,
 ) -> dict[str, Any]:
     """Largest sustainable withdrawal size for a Monte Carlo cash-flow plan.
 
@@ -352,6 +368,7 @@ def find_the_largest_withdrawals_size(
         "withdrawal_abs": value_to_json(float(result.withdrawal_abs)),
         "withdrawal_rel": value_to_json(float(result.withdrawal_rel)),
         "error_rel": value_to_json(float(result.error_rel)),
+        **({"solutions": to_json(solutions)} if include_solutions else {}),
         "n_evaluations": int(len(solutions)) if solutions is not None else None,
         "mc_spec": mc_spec.model_dump(),
         "cashflow_spec": _validate_cashflow(cashflow).model_dump(),
@@ -363,8 +380,25 @@ def find_the_largest_withdrawals_size(
 # ---------------------------------------------------------------------------
 
 
+@translates_okama_errors
+def get_monte_carlo_survival_distribution(
+    portfolio: PortfolioSpec,
+    mc: MCSpec,
+    cashflow: CashflowSpec,
+    threshold: SurvivalThreshold = 0.0,
+    discount_rate: float | None = None,
+    full: bool = False,
+) -> dict[str, Any]:
+    """Survival years per scenario and requested percentiles. Threshold is a fraction of initial capital."""
+    pf, spec = _prepare_dcf(portfolio, mc, cashflow, discount_rate)
+    years = pf.dcf.monte_carlo_survival_period(threshold=threshold)
+    return {"threshold": threshold, "years": series_to_json(years, full=full),
+            "percentiles": {str(p): value_to_json(years.quantile(p / 100)) for p in spec.percentiles}}
+
+
 def register(mcp: FastMCP) -> None:
     """Register Phase 5 Monte Carlo tools with the FastMCP server."""
     mcp.tool(get_portfolio_irr)
     mcp.tool(monte_carlo_forecast)
     mcp.tool(find_the_largest_withdrawals_size)
+    mcp.tool(get_monte_carlo_survival_distribution)

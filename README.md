@@ -33,9 +33,9 @@ require a compatible Planner companion and a configured local stdio installation
 
 ## Install
 
-Requires Python ≥ 3.11, okama ≥ 4.0.0 and `okama-planner[reports]>=0.5.1,<0.6.0`.
+Requires Python ≥ 3.11, okama ≥ 4.1.2 and `okama-planner[reports]>=0.5.2,<0.6.0`.
 [MCP 3.1.0](https://pypi.org/project/okama-mcp/3.1.0/) and
-[Planner 0.5.1](https://pypi.org/project/okama-planner/0.5.1/) are available on PyPI.
+[Planner 0.5.2](https://pypi.org/project/okama-planner/0.5.2/) are available on PyPI.
 
 **Client data modes:** local MCP defaults to anonymous reads.
 `client_data_mode_set({"mode":"personal_data"})` enables full client CRUD.
@@ -239,28 +239,66 @@ portfolio against gold, or put a sub-portfolio on the efficient frontier.
 | `get_rolling_risk(symbols, ccy, window_months=12, ..., portfolios?)` | Rolling annualized risk per asset. |
 | `get_asset_returns(symbols, ccy, ..., portfolios?, period?, real=False)` | Return metrics per asset: CAGR, cumulative return, mean / real mean return, monthly geometric mean, annual returns table. With `inflation=False`, nominal metrics remain available and `real_mean_return` is `null`; `real=True` requires `inflation=True`. |
 | `get_rolling_returns(symbols, ccy, window_months=12, real=False, ..., portfolios?)` | Rolling CAGR and rolling cumulative return per asset. |
-| `get_benchmark_metrics(benchmark, symbols, ccy, ..., portfolios?, rolling_window?)` | Beta, correlation, annualized tracking difference and tracking error of each asset vs a benchmark/index. |
+| `get_covariance_matrix(symbols, ..., portfolios?)` | Sample covariance matrix of monthly decimal returns in the base currency. |
+| `get_assets_drawdowns(symbols, ..., portfolios?, full?)` | Monthly drawdowns and maximum loss from peak per asset. |
+| `get_assets_return_moments(symbols, ..., rolling_window?, full?)` | Expanding or rolling skewness and excess kurtosis. |
+| `get_assets_distribution_fit(symbols, ..., distribution?)` | Jarque-Bera and Kolmogorov-Smirnov tests per asset (`norm`, `lognorm`, `t`). |
+| `get_benchmark_history(benchmark, symbols, metric, rolling_window?, ..., full?)` | Latest value and monthly estimates of `beta`, `correlation`, `tracking_difference`, `tracking_difference_annualized` or `tracking_error`. |
+| `get_benchmark_metrics(benchmark, symbols, ccy, ..., portfolios?, rolling_window?, rf_return?)` | Latest beta, correlation, annualized tracking difference, tracking error, Jensen's alpha and information ratio. |
+| `get_index_alpha(benchmark, symbols, ccy, ..., portfolios?, rolling_window?, rf_return?)` | Annualized Jensen's alpha as a decimal, with latest values and monthly history. |
+| `get_information_ratio(benchmark, symbols, ccy, ..., portfolios?, rolling_window?)` | Annualized mean active return divided by annualized tracking error, with latest values and monthly history. |
 | `get_dividend_info(symbols, ccy, ...)` | LTM dividend yield, 5y mean yield, paying/growing streaks per asset. |
+
+Set `include_history=true` on `get_asset_returns` for aligned monthly returns, wealth indexes,
+expanding CAGR and cumulative returns, or on `get_dividend_info` for trailing dividend yields.
+Use `years=[1,5,8]` to customize the summary periods in `compare_assets` and `analyze_portfolio`.
+
+For example, call `get_index_alpha` or `plot_index_alpha` with
+`{"benchmark":"VFINX.US","symbols":["LMVTX.US"],"first_date":"1991-01","last_date":"2011-12","rolling_window":60,"rf_return":0.04}`.
+Omit `rolling_window` for expanding estimates. Both metrics need at least 12 months.
+The data tools return `latest` and `series` (long histories are summarized). Charts use the full history.
+
+Only alpha uses `rf_return`. Supply an effective annual rate (default zero, 0.04 means 4%)
+or monthly decimal returns in the analysis currency keyed by YYYY-MM, for example
+`{"2024-01":0.003,"2024-02":0.004}` extended over the analysis period.
+Missing months are excluded from expanding estimates and invalidate the affected rolling windows.
+Undefined values appear as `null`.
 
 ### Portfolio backtest
 
 | Tool | Purpose |
 |---|---|
 | `analyze_portfolio(portfolio, rf_return=0, t_return=0)` | Headline metrics (CAGR, annual mean/risk, **Sharpe, Sortino**) + full `describe()` for a `PortfolioSpec`. |
+| `get_rebalancing_events(portfolio, full?)` | Event dates and counts by trigger (calendar, absolute or relative deviation). |
+| `get_portfolio_weights_history(portfolio, full?)` | Monthly weights, targets and maximum absolute deviations. |
+| `get_portfolio_dividends(portfolio, full?)` | Monthly dividends and trailing dividend yields. |
+| `get_historical_cagr_percentiles(portfolio, years, percentiles?)` | Historical rolling CAGR percentiles for each horizon from 1 through the requested number of years. |
 | `get_portfolio_drawdowns(portfolio)` | Drawdown time series + max drawdown / recovery period. |
 | `get_portfolio_var_cvar(portfolio, time_frame=12, level=1)` | Historical Value at Risk and CVaR. |
 | `get_portfolio_wealth_index(portfolio, full=False)` | Wealth-index series (cumulative growth of 1000). |
 | `get_rolling_cagr(portfolio, window_months=12, real=False)` | Rolling CAGR time series (optionally inflation-adjusted). |
 | `get_cagr_probability(portfolio, years, cagr_target)` | Historical probability of CAGR below a target (e.g. of a loss) over N-year periods. |
 
+For composition, component dates, downside risk, risk and return histories, set
+`include_details=true` in `analyze_portfolio`. Choose `return_type="cagr"` or
+`"arithmetic_mean"` for calendar years. Set `include_assets=true` in
+`get_portfolio_wealth_index` to compare the portfolio with each holding.
+
 ### Monte Carlo DCF
 
 | Tool | Purpose |
 |---|---|
 | `monte_carlo_forecast(portfolio, mc, cashflow)` | Forward simulation with one of five cash-flow strategies (`indexation`, `percentage`, `time_series`, `vanguard`, `cut_if_drawdown`). Returns percentile wealth bands, terminal-wealth stats, survival metrics. Includes the money-weighted IRR distribution (percentiles + mean). |
+| `get_monte_carlo_survival_distribution(portfolio, mc, cashflow, threshold?, discount_rate?, full?)` | Survival periods in years and their percentiles. A threshold of 0.05 sets a floor at 5% of starting capital, adjusted by the discount rate. |
 | `get_portfolio_irr(portfolio, cashflow)` | Historical money-weighted return (IRR) for a contribution/withdrawal plan. |
 | `find_the_largest_withdrawals_size(portfolio, mc, cashflow, goal, ...)` | Largest sustainable withdrawal (Monte Carlo) for a `goal`: keep real purchasing power, keep nominal balance, or survive N years. |
 | `get_monte_carlo_cash_flow(portfolio, mc, cashflow, discounting?)` | Monte Carlo distribution of future cash flows over time (percentile bands). |
+
+Both `monte_carlo_forecast` and `get_monte_carlo_cash_flow` accept `discounting="pv"` or
+`"fv"`, an optional `discount_rate` and `scenario_count` to include the first N paths.
+The forecast also returns sampled IRRs and accepts a survival `threshold`.
+Set `mc.random_seed` for reproducible scenarios. Use `include_solutions=true` in
+`find_the_largest_withdrawals_size` to inspect the solver iterations.
 
 The `mc` argument accepts `distribution_parameters` to override the fitted distribution (e.g. a fixed Student-t `df`); see the MCSpec shape below.
 
@@ -303,9 +341,18 @@ or the contribution/withdrawal regime changes partway through the horizon.
 | Tool | Purpose |
 |---|---|
 | `build_efficient_frontier(frontier)` | Full EF point table (Risk / Mean return / CAGR + per-asset weights). |
+| `get_min_risk_for_return(frontier, target_return)` | Minimum risk at a target annual return, e.g. 0.08 for 8%. |
+| `get_max_return_portfolio(frontier)` | Maximize CAGR (multi) or mean return (single, reports monthly metrics). |
+| `get_random_portfolios(frontier, n=100, full=False)` | Sample portfolio weights, risk and CAGR. Single-period sample CAGR is approximate. |
+| `get_diversified_frontier(frontier)` | Most diversified portfolios along the frontier and their diversification ratios. |
 | `get_tangency_portfolio(frontier, rf_return, rate_of_return)` | Max-Sharpe portfolio on the EF. |
 | `get_min_variance_portfolio(frontier)` | Global Minimum Variance portfolio. |
 | `get_most_diversified_portfolio(frontier, target_return?)` | Most Diversified Portfolio (maximises the diversification ratio) on the EF. |
+
+Use `frontier.model="multi"` (default) for rebalanced multi-period optimization with CAGR targets.
+Use `"single"` for classical single-period optimization with annual mean return targets.
+Only the calendar period affects multi-period optimization. Omit custom rebalancing settings in single-period mode. Random portfolios sample weights,
+while `monte_carlo_forecast` simulates future returns for a specified allocation.
 
 ### Macro
 
@@ -314,6 +361,9 @@ or the contribution/withdrawal regime changes partway through the horizon.
 | `get_inflation(currency, first_date?, last_date?, include_cumulative?, include_rolling?, include_describe?)` | Inflation series for a currency (`USD`, `EUR`, `RUB`, …). Optional: cumulative inflation, 12-month rolling inflation, describe() table. |
 | `get_central_bank_rate(country, first_date?, last_date?, frequency="monthly"\|"daily", include_describe?)` | Central-bank policy rate (`US`→US_EFFR, `EU`/`ECB`→EU_MRO, `RUS`→RUS_CBR, `UK`/`GB`→UK_BR, `ISR`→ISR_IR, `CN`/`CHN`→CHN_LPR1, or full symbol). Monthly or daily series; optional describe() table. |
 | `get_indicator(symbol, first_date?, last_date?, include_describe?)` | Macro indicator from the RATIO namespace (e.g. `USA_CAPE10.RATIO`); bare country code defaults to that country's CAPE10. |
+
+With `include_describe=true`, set `years` to customize macro summary periods.
+For inflation, `monthly_overrides={"2020-02":0.006}` changes the monthly rate for this request only.
 
 ### Charts
 
@@ -328,15 +378,23 @@ and open the file reference. Note: in self-hosted (streamable-http) deployments
 
 | Tool | Chart |
 |---|---|
+| `plot_portfolio_weights(portfolio)` | Monthly weights with rebalancing markers. |
+| `plot_benchmark_history(benchmark, symbols, metric, rolling_window?, ...)` | Benchmark estimates for the same metrics as `get_benchmark_history`. |
+| `plot_risk_return(symbols, kind="cagr", ...)` | Risk vs CAGR or annual mean return (`kind="mean"`). |
+| `plot_random_portfolios(frontier, n=1000)` | Random portfolios and the efficient frontier. |
+| `plot_pair_frontiers(frontier)` | Pairwise efficient frontiers over the same history. Pairs with infeasible bounds are omitted. |
+| `plot_capital_market_line(frontier, rf_return=0)` | Capital market line and tangency portfolio (annual mean return for single-period, CAGR for multi-period). |
 | `plot_wealth_index(portfolio)` | Portfolio wealth index (+ inflation line). |
 | `plot_drawdowns(portfolio)` | Drawdown depth over time. |
-| `plot_monte_carlo(portfolio, mc, cashflow)` | Monte Carlo forecast fan (percentile bands). |
+| `plot_monte_carlo(portfolio, mc, cashflow)` | Monte Carlo forecast fan. Set `backtest=true` to continue from the historical closing balance. |
 | `plot_finplan_forecast(plan)` | Financial-plan forecast fan: percentile bands with dashed stage boundaries and stage labels. |
 | `plot_irr_distribution(portfolio, mc, cashflow)` | Histogram of IRR across Monte Carlo scenarios (percentile markers). |
 | `plot_qq(portfolio, mc)` | Q-Q plot of historical returns against the fitted distribution (norm/lognorm/t). |
 | `plot_hist_fit(portfolio, mc, bins?)` | Histogram of historical returns with the fitted distribution PDF overlaid. |
 | `plot_efficient_frontier(frontier)` | EF curve with individual asset points. |
 | `plot_transition_map(frontier, x_axe="risk")` | Transition map: asset weights along the efficient frontier (x-axis = risk or CAGR). |
+| `plot_index_alpha(benchmark, symbols, ..., portfolios?, rolling_window?, rf_return?)` | Annualized Jensen's alpha in percent. |
+| `plot_information_ratio(benchmark, symbols, ..., portfolios?, rolling_window?)` | Annualized information ratio over time. |
 | `plot_assets(symbols, ccy, ..., portfolios?)` | Wealth-index comparison of individual assets. |
 | `plot_macro(symbols, first_date?, last_date?, frequency="monthly"\|"daily")` | Line chart of inflation / central-bank rate / CAPE10 series. Overlay multiple symbols (e.g. `["USA_CAPE10.RATIO", "EUR_CAPE10.RATIO"]`). `frequency='daily'` valid only for `.RATE` symbols. |
 
@@ -427,6 +485,7 @@ defaults and cash-flow variants are visible to the client. Definitions live in
 
 // FrontierSpec
 {
+  "model":    "multi",    // or "single"
   "assets":   ["SPY.US", "BND.US", "GLD.US"],
   "ccy":      "USD",
   "bounds":   [[0.0, 0.7], [0.1, 1.0], [0.0, 0.3]],   // optional
@@ -486,7 +545,7 @@ src/okama_mcp/
 
 Planner tools require a companion providing `okama_planner.ai`. Local client
 modes additionally require `PlannerClientAccess`. Missing APIs fail closed.
-Configured local stdio exposes 17 client tools and Excel export (70 tools total).
+Configured local stdio exposes 17 client tools and Excel export (94 tools total).
 HTTP has no client or local report tools.
 
 The default `anonymous` mode returns pseudonyms and refuses all persistent client

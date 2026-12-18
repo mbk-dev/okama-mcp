@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 import okama as ok
+import pandas as pd
 from fastmcp import FastMCP
 from pydantic import ValidationError
 
@@ -21,7 +22,7 @@ from okama_mcp.serialization import dataframe_to_json, value_to_json
 from okama_mcp.tools.portfolio import _resolve_assets
 
 _VALID_ROR_KINDS = ("cagr", "mean_return")
-_MDP_METRIC_KEYS = ("CAGR", "Risk", "Diversification ratio")
+_MDP_METRIC_KEYS = ("Mean return", "CAGR", "Risk", "Diversification ratio")
 
 _frontier_cache: SpecCache = SpecCache(max_size=32, ttl_seconds=3600.0)
 
@@ -45,15 +46,20 @@ def _bounds_for_okama(bounds: list[list[float]] | None) -> tuple[tuple[float, fl
 
 
 def _build_frontier(spec: FrontierSpec) -> Any:
+    common = {
+        "assets": _resolve_assets(spec.assets),
+        "ccy": spec.ccy,
+        "first_date": spec.first_date,
+        "last_date": spec.last_date,
+        "bounds": _bounds_for_okama(spec.bounds),
+        "inflation": spec.inflation,
+        "full_frontier": spec.full_frontier,
+        "n_points": spec.n_points,
+    }
+    if spec.model == "single":
+        return ok.EfficientFrontierSingle(**common)
     return ok.EfficientFrontier(
-        assets=_resolve_assets(spec.assets),
-        ccy=spec.ccy,
-        first_date=spec.first_date,
-        last_date=spec.last_date,
-        bounds=_bounds_for_okama(spec.bounds),
-        inflation=spec.inflation,
-        full_frontier=spec.full_frontier,
-        n_points=spec.n_points,
+        **common,
         rebalancing_strategy=ok.Rebalance(
             period=spec.rebalancing_strategy.period,
             abs_deviation=spec.rebalancing_strategy.abs_deviation,
@@ -80,7 +86,7 @@ def _weights_dict(symbols: list[str], weights: Any) -> dict[str, float]:
 
 @translates_okama_errors
 def build_efficient_frontier(frontier: FrontierSpec) -> dict[str, Any]:
-    """Build the multi-period Efficient Frontier for a set of assets.
+    """Build the single- or multi-period Efficient Frontier for a set of assets.
 
     Returns the EF point table with per-asset weights, annualised Risk
     (standard deviation), Mean return, and CAGR for each point.
@@ -148,6 +154,12 @@ def get_min_variance_portfolio(frontier: FrontierSpec) -> dict[str, Any]:
     """
     spec, ef = _get_frontier(frontier)
     symbols = list(getattr(ef, "symbols", spec.assets))
+    if spec.model == "single":
+        risk, ror = ef.gmv_annualized
+        monthly_risk, monthly_return = ef.gmv_monthly
+        return {"weights": _weights_dict(symbols, ef.gmv_monthly_weights),
+                "risk": value_to_json(risk), "rate_of_return": value_to_json(ror),
+                "monthly_risk": value_to_json(monthly_risk), "monthly_mean_return": value_to_json(monthly_return)}
     risk, ror = ef.gmv_annual_values
     return {
         "weights": _weights_dict(symbols, ef.gmv_annual_weights),
@@ -164,7 +176,7 @@ def get_most_diversified_portfolio(
     """Most Diversified Portfolio (MDP) on the Efficient Frontier.
 
     Maximises the diversification ratio (weighted average asset volatility over
-    portfolio volatility). Optionally constrained to a ``target_return`` (CAGR).
+    portfolio volatility). Optionally constrained to a target return (annual mean for single, CAGR for multi).
     Returns the asset weights plus the portfolio CAGR, Risk, and diversification
     ratio. ``frontier`` is a :class:`FrontierSpec` dict.
     """
@@ -189,9 +201,60 @@ def get_most_diversified_portfolio(
 # ---------------------------------------------------------------------------
 
 
+@translates_okama_errors
+def get_min_risk_for_return(frontier: FrontierSpec, target_return: float) -> dict[str, Any]:
+    """Minimize annual risk at an annual target (decimal mean return for single, CAGR for multi)."""
+    spec, ef = _get_frontier(frontier)
+    point = ef.minimize_risk(target_return)
+    return {"weights": {name: value_to_json(point[name]) for name in ef.symbols},
+            "risk": value_to_json(point["Risk"]), "cagr": value_to_json(point["CAGR"]),
+            "mean_return": value_to_json(point["Mean return"]),
+            "target_kind": "mean_return" if spec.model == "single" else "cagr"}
+
+
+@translates_okama_errors
+def get_max_return_portfolio(frontier: FrontierSpec) -> dict[str, Any]:
+    """Maximize CAGR (multi) or monthly mean return (single), subject to asset bounds."""
+    spec, ef = _get_frontier(frontier)
+    if spec.model == "single":
+        point = ef.optimize_return(option="max")
+        return {"weights": _weights_dict(ef.symbols, point["Weights"]),
+                "monthly_mean_return": value_to_json(point["Mean_return_monthly"]),
+                "monthly_risk": value_to_json(point["Risk_monthly"])}
+    point = ef.global_max_return_portfolio
+    return {"weights": _weights_dict(ef.symbols, point["Weights"]),
+            "cagr": value_to_json(point["CAGR"]), "risk": value_to_json(point["Risk"])}
+
+
+def _random_points(spec: FrontierSpec, ef: Any, n: int) -> pd.DataFrame:
+    if n < 1:
+        raise OkamaMcpError("n must be positive")
+    if spec.model == "single":
+        return ef.get_monte_carlo(n=n, kind="cagr")
+    return ef.get_monte_carlo(n=n)
+
+
+@translates_okama_errors
+def get_random_portfolios(frontier: FrontierSpec, n: int = 100, full: bool = False) -> dict[str, Any]:
+    """Sample n random portfolios with weights, risk and CAGR (approximate CAGR for single-period)."""
+    spec, ef = _get_frontier(frontier)
+    return {"points": dataframe_to_json(_random_points(spec, ef, n), full=full)}
+
+
+@translates_okama_errors
+def get_diversified_frontier(frontier: FrontierSpec) -> dict[str, Any]:
+    """Return the most diversified portfolio at each frontier target, including diversification ratios."""
+    _, ef = _get_frontier(frontier)
+    return {"points": dataframe_to_json(ef.mdp_points)}
+
+
 def register(mcp: FastMCP) -> None:
     """Register Phase 6 frontier tools with the FastMCP server."""
     mcp.tool(build_efficient_frontier)
     mcp.tool(get_tangency_portfolio)
     mcp.tool(get_min_variance_portfolio)
     mcp.tool(get_most_diversified_portfolio)
+    mcp.tool(get_min_risk_for_return)
+    mcp.tool(get_max_return_portfolio)
+    mcp.tool(get_random_portfolios)
+    mcp.tool(get_diversified_frontier)

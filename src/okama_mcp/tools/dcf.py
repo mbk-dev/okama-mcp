@@ -2,7 +2,7 @@
 
 Historical tools (wealth index, cash flow, survival, initial investment) take a
 PortfolioSpec + CashflowSpec and never simulate. The Monte Carlo cash-flow tool
-additionally takes an MCSpec and returns percentile bands (never the raw matrix).
+additionally takes an MCSpec and returns percentile bands and optional samples.
 ``discount_rate`` is optional; when omitted okama's default is used.
 """
 
@@ -12,7 +12,7 @@ from typing import Any
 
 from fastmcp import FastMCP
 
-from okama_mcp.schemas import CashflowSpec, MCSpec, PortfolioSpec
+from okama_mcp.schemas import CashflowSpec, MCSpec, PortfolioSpec, ScenarioCount
 from okama_mcp.errors import translates_okama_errors
 from okama_mcp.serialization import to_json, value_to_json
 from okama_mcp.tools.monte_carlo import (
@@ -137,18 +137,20 @@ def get_monte_carlo_cash_flow(
     mc: MCSpec,
     cashflow: CashflowSpec,
     discounting: str = "fv",
+    scenario_count: ScenarioCount = 0,
+    discount_rate: float | None = None,
 ) -> dict[str, Any]:
     """Monte Carlo distribution of future cash flows over time.
 
-    Returns percentile bands of the simulated cash-flow paths (never the raw
-    months x scenarios matrix), mirroring ``monte_carlo_forecast``'s wealth bands.
+    Returns percentile bands and optionally the first scenario_count cash-flow paths.
     """
-    pf, mc_spec = _prepare_dcf(portfolio, mc, cashflow)
+    pf, mc_spec = _prepare_dcf(portfolio, mc, cashflow, discount_rate)
     mc_cf = pf.dcf.monte_carlo_cash_flow(discounting=discounting)
     return {
         "mc_spec": mc_spec.model_dump(),
         "cashflow_spec": _validate_cashflow(cashflow).model_dump(),
         "discounting": discounting,
+        **({"scenarios": to_json(mc_cf.iloc[:, :scenario_count])} if scenario_count else {}),
         "cash_flow_paths": {
             "index": _mc_index_iso(mc_cf),
             "percentiles": _percentile_bands(mc_cf, mc_spec.percentiles),

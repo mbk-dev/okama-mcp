@@ -9,7 +9,7 @@ a row, and the constructor is expensive (HTTP + pandas).
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 import okama as ok
 from fastmcp import FastMCP
@@ -18,12 +18,13 @@ from pydantic import ValidationError
 from okama_mcp.cache import SpecCache, make_key
 from okama_mcp.discovery import reject_macro_symbols
 from okama_mcp.errors import OkamaMcpError, translates_okama_errors
-from okama_mcp.schemas import PortfolioSpec
+from okama_mcp.schemas import HistoryYears, Percentiles, PortfolioSpec
 import pandas as pd
 
 from okama_mcp.serialization import (
     dataframe_to_json,
     series_to_json,
+    to_json,
     value_to_json,
 )
 
@@ -150,16 +151,21 @@ def analyze_portfolio(
     portfolio: PortfolioSpec,
     rf_return: float = 0.0,
     t_return: float = 0.0,
+    years: HistoryYears | None = None,
+    include_details: bool = False,
+    return_type: Literal["cagr", "arithmetic_mean"] = "cagr",
 ) -> dict[str, Any]:
     """Backtest summary for a portfolio: CAGR, risk, drawdowns, describe table.
 
+    include_details adds composition, component dates, semideviation and historical risk/return series.
+    years sets the describe periods. return_type selects the calendar-year return calculation.
     ``rf_return`` is the risk-free rate for the Sharpe ratio; ``t_return`` the
     target return for the Sortino ratio. ``portfolio`` must match
     :class:`PortfolioSpec` (``assets`` entries may be tickers or nested portfolio
     objects).
     """
     spec, pf = _get_portfolio(portfolio)
-    return {
+    result = {
         "spec": spec.model_dump(),
         "weights": _weights_dict(pf, spec),
         "ccy": getattr(pf, "currency", spec.ccy),
@@ -175,8 +181,17 @@ def analyze_portfolio(
             "sharpe_ratio": value_to_json(float(pf.get_sharpe_ratio(rf_return=rf_return))),
             "sortino_ratio": value_to_json(float(pf.get_sortino_ratio(t_return=t_return))),
         },
-        "describe": dataframe_to_json(pf.describe()),
+        "describe": dataframe_to_json(pf.describe(years=tuple(years)) if years else pf.describe()),
     }
+    if include_details:
+        result["details"] = to_json({
+            "table": pf.table, "assets_first_dates": pf.assets_first_dates,
+            "assets_last_dates": pf.assets_last_dates, "newest_asset": pf.newest_asset,
+            "semideviation_annual": pf.semideviation_annual, "risk_annual": pf.risk_annual,
+            "cagr": pf.get_cagr(), "cumulative_return": pf.get_cumulative_return(),
+            "annual_returns": pf.annual_return_ts(return_type=return_type),
+        })
+    return result
 
 
 @translates_okama_errors
@@ -239,6 +254,7 @@ def get_portfolio_var_cvar(
 def get_portfolio_wealth_index(
     portfolio: PortfolioSpec,
     full: bool = False,
+    include_assets: bool = False,
 ) -> dict[str, Any]:
     """Wealth-index time series for the portfolio (cumulative growth of 1000).
 
@@ -246,7 +262,7 @@ def get_portfolio_wealth_index(
     column when the spec has ``inflation: true``.
     """
     _spec, pf = _get_portfolio(portfolio)
-    wi = pf.wealth_index
+    wi = pf.wealth_index_with_assets if include_assets else pf.wealth_index
     return {
         "currency": getattr(pf, "currency", None),
         "wealth_index": dataframe_to_json(wi, full=full),
@@ -308,6 +324,45 @@ def get_cagr_probability(
 # ---------------------------------------------------------------------------
 
 
+@translates_okama_errors
+def get_rebalancing_events(portfolio: PortfolioSpec, full: bool = False) -> dict[str, Any]:
+    """Return rebalance dates, triggers and counts by trigger over the entire backtest."""
+    _, pf = _get_portfolio(portfolio)
+    events = pf.rebalancing_events
+    return {"count": len(events), "by_type": to_json(events.value_counts().to_dict()),
+            "events": to_json(events, full=full)}
+
+
+@translates_okama_errors
+def get_portfolio_weights_history(portfolio: PortfolioSpec, full: bool = False) -> dict[str, Any]:
+    """Monthly portfolio weights and maximum absolute drift from targets, in decimal units."""
+    _, pf = _get_portfolio(portfolio)
+    weights = pf.weights_ts
+    targets = pd.Series(pf.weights, index=pf.symbols)
+    return {"weights": dataframe_to_json(weights, full=full), "targets": to_json(targets.to_dict()),
+            "max_abs_deviation": to_json(weights.sub(targets).abs().max().to_dict())}
+
+
+@translates_okama_errors
+def get_portfolio_dividends(portfolio: PortfolioSpec, full: bool = False) -> dict[str, Any]:
+    """Monthly portfolio dividends in the base currency and trailing 12-month decimal yields."""
+    spec, pf = _get_portfolio(portfolio)
+    return {"ccy": spec.ccy, "dividends": to_json(pf.dividends, full=full),
+            "dividend_yield": to_json(pf.dividend_yield, full=full)}
+
+
+@translates_okama_errors
+def get_historical_cagr_percentiles(
+    portfolio: PortfolioSpec, years: int, percentiles: Percentiles | None = None,
+) -> dict[str, Any]:
+    """Historical rolling CAGR percentiles for horizons 1 through years. Defaults to 10, 50, 90."""
+    if years < 1:
+        raise OkamaMcpError("years must be positive")
+    _, pf = _get_portfolio(portfolio)
+    frame = pf.percentile_cagr(years=years, percentiles=percentiles or [10, 50, 90])
+    return {"percentiles": dataframe_to_json(frame)}
+
+
 def register(mcp: FastMCP) -> None:
     """Register Phase 4 portfolio tools with the FastMCP server."""
     mcp.tool(analyze_portfolio)
@@ -316,3 +371,7 @@ def register(mcp: FastMCP) -> None:
     mcp.tool(get_portfolio_wealth_index)
     mcp.tool(get_rolling_cagr)
     mcp.tool(get_cagr_probability)
+    mcp.tool(get_rebalancing_events)
+    mcp.tool(get_portfolio_weights_history)
+    mcp.tool(get_portfolio_dividends)
+    mcp.tool(get_historical_cagr_percentiles)

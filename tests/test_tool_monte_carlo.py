@@ -472,3 +472,24 @@ class TestServerRegistration:
         assert "monte_carlo_forecast" in names
         assert "get_portfolio_irr" in names
         assert "find_the_largest_withdrawals_size" in names
+
+
+def test_survival_distribution_and_scenario_samples() -> None:
+    from okama_mcp.tools import dcf
+    pf = _make_pf_mock()
+    pf.dcf.monte_carlo_cash_flow = MagicMock(return_value=_make_mc_wealth())
+    args = (VALID_PF_SPEC, VALID_MC_SPEC, VALID_INDEXATION_CASHFLOW)
+    with patch("okama_mcp.tools.portfolio.ok.Portfolio", return_value=pf), patch.object(mc_tool.ok, "IndexationStrategy"):
+        out = mc_tool.get_monte_carlo_survival_distribution(*args, threshold=0.05)
+        pf.dcf.monte_carlo_survival_period.assert_called_once_with(threshold=0.05)
+        assert out["percentiles"]["50"] == 24.5
+        assert out["years"]["values"][0] == 23.5
+        data = mc_tool.monte_carlo_forecast(*args, discounting="pv", scenario_count=2)
+        pf.dcf.monte_carlo_wealth.assert_called_once_with(discounting="pv", include_negative_values=True)
+        assert data["scenarios"]["wealth"]["columns"] == ["s0", "s1"]
+        assert data["scenarios"]["irr"]["values"] == [0.05, 0.07]
+        assert len(dcf.get_monte_carlo_cash_flow(*args, scenario_count=1)["scenarios"]["columns"]) == 1
+        pf.dcf.find_the_largest_withdrawals_size = MagicMock(return_value=SimpleNamespace(
+            withdrawal_abs=10, withdrawal_rel=0.02, error_rel=0.001, solutions=pd.DataFrame({"error_rel": [0.001]})))
+        solution = mc_tool.find_the_largest_withdrawals_size(*args, goal="survival_period", include_solutions=True)
+        assert solution["solutions"]["data"] == [[0.001]]

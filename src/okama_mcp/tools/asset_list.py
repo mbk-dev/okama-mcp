@@ -11,12 +11,13 @@ from __future__ import annotations
 from typing import Any
 
 import okama as ok
+import pandas as pd
 from fastmcp import FastMCP
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from okama_mcp.discovery import reject_macro_symbols
 from okama_mcp.errors import OkamaMcpError, PublicInputError, translates_okama_errors
-from okama_mcp.schemas import PortfolioSpec
+from okama_mcp.schemas import BenchmarkMetric, Distribution, HistoryYears, PortfolioSpec, RiskFreeReturn
 from okama_mcp.serialization import dataframe_to_json, value_to_json
 from okama_mcp.tools.portfolio import _build_portfolio
 
@@ -58,6 +59,7 @@ def compare_assets(
     portfolios: list[PortfolioSpec] | None = None,
     rf_return: float = 0.0,
     t_return: float = 0.0,
+    years: HistoryYears | None = None,
 ) -> dict[str, Any]:
     """Compare several assets side-by-side.
 
@@ -79,7 +81,7 @@ def compare_assets(
         Optional list of portfolio specs to include as components alongside ``symbols``.
     """
     al = _build_asset_list(symbols, ccy, first_date, last_date, inflation, portfolios=portfolios)
-    desc = al.describe()
+    desc = al.describe(years=tuple(years)) if years else al.describe()
     sharpe = al.get_sharpe_ratio(rf_return=rf_return)
     sortino = al.get_sortino_ratio(t_return=t_return)
     return {
@@ -161,6 +163,7 @@ def get_dividend_info(
     ccy: str,
     first_date: str | None = None,
     last_date: str | None = None,
+    include_history: bool = False,
 ) -> dict[str, Any]:
     """Dividend summary per asset: current LTM yield, 5-year mean yield,
     and the current streaks of dividend-paying / dividend-growing years."""
@@ -175,10 +178,101 @@ def get_dividend_info(
 
     return {
         "currency": ccy,
+        **({"dividend_yield": dataframe_to_json(al.dividend_yield)} if include_history else {}),
         "ltm_dividend_yield": _series_dict(ltm),
         "mean_yield_5y": _series_dict(mean5),
         "paying_years_streak": {str(k): int(v) for k, v in paying.items()},
         "growing_years_streak": {str(k): int(v) for k, v in growing.items()},
+    }
+
+
+def _benchmark_list(
+    benchmark: str,
+    symbols: list[str],
+    ccy: str,
+    first_date: str | None,
+    last_date: str | None,
+    portfolios: list[PortfolioSpec] | None,
+    rolling_window: int | None,
+) -> Any:
+    if not benchmark:
+        raise PublicInputError("benchmark must be a non-empty okama ticker")
+    if not symbols and not portfolios:
+        raise PublicInputError("Provide at least one symbol or portfolio to compare")
+    if rolling_window is not None and rolling_window < 12:
+        raise PublicInputError("rolling_window must be at least 12 months")
+    return _build_asset_list(
+        [benchmark, *symbols], ccy, first_date, last_date, inflation=False, portfolios=portfolios
+    )
+
+
+def _risk_free_rate(rf_return: RiskFreeReturn) -> float | pd.Series:
+    try:
+        rate = TypeAdapter(RiskFreeReturn).validate_python(rf_return)
+    except ValidationError as exc:
+        raise PublicInputError("Use a finite rate > -1 or a nonempty YYYY-MM mapping of such rates") from exc
+    if isinstance(rate, dict):
+        return pd.Series(list(rate.values()), index=pd.PeriodIndex(list(rate), freq="M"))
+    return rate
+
+
+def _last_row(df: pd.DataFrame) -> dict[str, Any]:
+    if df.empty:
+        return {}
+    return {str(k): value_to_json(v) for k, v in df.iloc[-1].items()}
+
+
+@translates_okama_errors
+def get_index_alpha(
+    benchmark: str,
+    symbols: list[str],
+    ccy: str = "USD",
+    first_date: str | None = None,
+    last_date: str | None = None,
+    portfolios: list[PortfolioSpec] | None = None,
+    rolling_window: int | None = None,
+    rf_return: RiskFreeReturn = 0.0,
+) -> dict[str, Any]:
+    """Return latest values and monthly history of annualized Jensen's alpha against the benchmark.
+
+    Use an expanding window by default or rolling_window >= 12 months.
+    rf_return is an effective annual rate (0.04 for 4%) or a YYYY-MM mapping
+    of monthly decimal returns in ccy. Missing months are never zero-filled.
+    """
+    rate = _risk_free_rate(rf_return)
+    al = _benchmark_list(benchmark, symbols, ccy, first_date, last_date, portfolios, rolling_window)
+    frame = al.index_alpha(rolling_window=rolling_window, rf_return=rate)
+    return {
+        "benchmark": benchmark,
+        "ccy": al.currency,
+        "rolling_window": rolling_window,
+        "latest": _last_row(frame),
+        "series": dataframe_to_json(frame),
+    }
+
+
+@translates_okama_errors
+def get_information_ratio(
+    benchmark: str,
+    symbols: list[str],
+    ccy: str = "USD",
+    first_date: str | None = None,
+    last_date: str | None = None,
+    portfolios: list[PortfolioSpec] | None = None,
+    rolling_window: int | None = None,
+) -> dict[str, Any]:
+    """Return latest values and monthly history of annualized information ratios against the benchmark.
+
+    Use an expanding window by default or rolling_window >= 12 months.
+    """
+    al = _benchmark_list(benchmark, symbols, ccy, first_date, last_date, portfolios, rolling_window)
+    frame = al.index_information_ratio(rolling_window=rolling_window)
+    return {
+        "benchmark": benchmark,
+        "ccy": al.currency,
+        "rolling_window": rolling_window,
+        "latest": _last_row(frame),
+        "series": dataframe_to_json(frame),
     }
 
 
@@ -191,30 +285,27 @@ def get_benchmark_metrics(
     last_date: str | None = None,
     portfolios: list[PortfolioSpec] | None = None,
     rolling_window: int | None = None,
+    rf_return: RiskFreeReturn = 0.0,
 ) -> dict[str, Any]:
     """Metrics of each asset relative to a benchmark/index.
 
     Builds an AssetList with ``benchmark`` first (okama treats the first symbol as
     the index), then ``symbols`` and any nested ``portfolios``. Returns the latest
     value per asset of: beta, correlation with the index, annualized tracking
-    difference, and tracking error. ``rolling_window`` (months, >= 12) switches
+    difference, tracking error, Jensen's alpha and information ratio.
+    rf_return affects alpha only. Pass an effective annual decimal rate or
+    a YYYY-MM mapping of monthly decimal returns in ccy.
+    ``rolling_window`` (months, >= 12) switches
     okama to a moving window; the response still reports the most recent row.
     """
-    if not benchmark:
-        raise OkamaMcpError("benchmark must be a non-empty okama ticker")
-    al = _build_asset_list(
-        [benchmark, *symbols], ccy, first_date, last_date, inflation=False, portfolios=portfolios
-    )
-
-    def _last_row(df: Any) -> dict[str, Any]:
-        if df is None or len(df) == 0:
-            return {}
-        return {str(k): value_to_json(v) for k, v in df.iloc[-1].items()}
-
+    rate = _risk_free_rate(rf_return)
+    al = _benchmark_list(benchmark, symbols, ccy, first_date, last_date, portfolios, rolling_window)
     return {
         "benchmark": benchmark,
         "ccy": getattr(al, "currency", ccy),
         "rolling_window": rolling_window,
+        "alpha": _last_row(al.index_alpha(rolling_window=rolling_window, rf_return=rate)),
+        "information_ratio": _last_row(al.index_information_ratio(rolling_window=rolling_window)),
         "beta": _last_row(al.index_beta(rolling_window=rolling_window)),
         "correlation": _last_row(al.index_corr(rolling_window=rolling_window)),
         "tracking_difference_annualized": _last_row(
@@ -234,9 +325,12 @@ def get_asset_returns(
     portfolios: list[PortfolioSpec] | None = None,
     period: int | None = None,
     real: bool = False,
+    include_history: bool = False,
+    full: bool = False,
 ) -> dict[str, Any]:
     """Return metrics for each asset (and any nested ``portfolios``).
 
+    include_history adds nominal monthly returns and wealth plus expanding CAGR and cumulative return.
     Scalar metrics are the latest (since-inception) value: ``cagr`` and
     ``cumulative_return`` are the last row of okama's expanding series;
     ``mean_return``/``real_mean_return``/``monthly_geom_mean`` are annualized
@@ -250,10 +344,16 @@ def get_asset_returns(
         raise PublicInputError("real=True requires inflation=True; enable inflation or request nominal returns")
     al = _build_asset_list(symbols, ccy, first_date, last_date, inflation, portfolios=portfolios)
 
-    def _last_row(df: Any) -> dict[str, Any]:
-        if df is None or len(df) == 0:
-            return {}
-        return {str(k): value_to_json(v) for k, v in df.iloc[-1].items()}
+    cagr = al.get_cagr(period=period, real=real)
+    cumulative = al.get_cumulative_return(real=real)
+    history = {}
+    if include_history:
+        history = {"history": {
+            "monthly_returns": dataframe_to_json(al.assets_ror, full=full),
+            "wealth_indexes": dataframe_to_json(al.wealth_indexes, full=full),
+            "cagr": dataframe_to_json(cagr, full=full),
+            "cumulative_return": dataframe_to_json(cumulative, full=full),
+        }}
 
     def _series(s: Any) -> dict[str, Any]:
         return {str(k): value_to_json(v) for k, v in s.items()}
@@ -262,8 +362,9 @@ def get_asset_returns(
         "ccy": getattr(al, "currency", ccy),
         "period": period,
         "real": real,
-        "cagr": _last_row(al.get_cagr(period=period, real=real)),
-        "cumulative_return": _last_row(al.get_cumulative_return(real=real)),
+        **history,
+        "cagr": _last_row(cagr),
+        "cumulative_return": _last_row(cumulative),
         "mean_return": _series(al.mean_return),
         "real_mean_return": _series(al.real_mean_return) if inflation else None,
         "monthly_geom_mean": _series(al.get_monthly_geometric_mean_return()),
@@ -300,6 +401,97 @@ def get_rolling_returns(
     }
 
 
+def _benchmark_frame(al: Any, metric: BenchmarkMetric, rolling_window: int | None) -> pd.DataFrame:
+    methods = {"beta": "index_beta", "correlation": "index_corr", "tracking_error": "tracking_error",
+               "tracking_difference": "tracking_difference",
+               "tracking_difference_annualized": "tracking_difference_annualized"}
+    return getattr(al, methods[metric])(rolling_window=rolling_window)
+
+
+@translates_okama_errors
+def get_benchmark_history(
+    benchmark: str,
+    symbols: list[str],
+    metric: BenchmarkMetric = "beta",
+    rolling_window: int | None = None,
+    ccy: str = "USD",
+    first_date: str | None = None,
+    last_date: str | None = None,
+    portfolios: list[PortfolioSpec] | None = None,
+    full: bool = False,
+) -> dict[str, Any]:
+    """Monthly beta, correlation, tracking difference or error. Expanding by default, rolling from 12 months."""
+    al = _benchmark_list(benchmark, symbols, ccy, first_date, last_date, portfolios, rolling_window)
+    frame = _benchmark_frame(al, metric, rolling_window)
+    return {"metric": metric, "benchmark": benchmark, "ccy": ccy, "rolling_window": rolling_window,
+            "latest": _last_row(frame), "series": dataframe_to_json(frame, full=full)}
+
+
+@translates_okama_errors
+def get_covariance_matrix(
+    symbols: list[str],
+    ccy: str = "USD",
+    first_date: str | None = None,
+    last_date: str | None = None,
+    portfolios: list[PortfolioSpec] | None = None,
+) -> dict[str, Any]:
+    """Sample covariance of monthly decimal returns in one currency, without annualization."""
+    al = _build_asset_list(symbols, ccy, first_date, last_date, inflation=False, portfolios=portfolios)
+    return {"ccy": ccy, "covariance": dataframe_to_json(al.assets_ror.cov(), full=True)}
+
+
+@translates_okama_errors
+def get_assets_drawdowns(
+    symbols: list[str],
+    ccy: str = "USD",
+    first_date: str | None = None,
+    last_date: str | None = None,
+    portfolios: list[PortfolioSpec] | None = None,
+    full: bool = False,
+) -> dict[str, Any]:
+    """Monthly drawdowns and the deepest drawdown per asset or portfolio."""
+    al = _build_asset_list(symbols, ccy, first_date, last_date, inflation=False, portfolios=portfolios)
+    frame = al.drawdowns
+    return {"ccy": ccy, "drawdowns": dataframe_to_json(frame, full=full),
+            "max_drawdown": {str(k): value_to_json(v) for k, v in frame.min().items()}}
+
+
+@translates_okama_errors
+def get_assets_return_moments(
+    symbols: list[str],
+    ccy: str = "USD",
+    first_date: str | None = None,
+    last_date: str | None = None,
+    portfolios: list[PortfolioSpec] | None = None,
+    rolling_window: int | None = None,
+    full: bool = False,
+) -> dict[str, Any]:
+    """Compare expanding or rolling skewness and excess kurtosis of monthly returns."""
+    al = _build_asset_list(symbols, ccy, first_date, last_date, inflation=False, portfolios=portfolios)
+    if rolling_window is None:
+        skew, kurt = al.skewness, al.kurtosis
+    else:
+        skew = al.skewness_rolling(window=rolling_window)
+        kurt = al.kurtosis_rolling(window=rolling_window)
+    return {"rolling_window": rolling_window, "skewness": dataframe_to_json(skew, full=full),
+            "kurtosis": dataframe_to_json(kurt, full=full)}
+
+
+@translates_okama_errors
+def get_assets_distribution_fit(
+    symbols: list[str],
+    ccy: str = "USD",
+    first_date: str | None = None,
+    last_date: str | None = None,
+    portfolios: list[PortfolioSpec] | None = None,
+    distribution: Distribution = "norm",
+) -> dict[str, Any]:
+    """Jarque-Bera normality and Kolmogorov-Smirnov fit tests on monthly returns for each asset."""
+    al = _build_asset_list(symbols, ccy, first_date, last_date, inflation=False, portfolios=portfolios)
+    return {"distribution": distribution, "jarque_bera": dataframe_to_json(al.jarque_bera),
+            "kstest": dataframe_to_json(al.kstest(distr=distribution))}
+
+
 def register(mcp: FastMCP) -> None:
     """Register asset-list tools with the FastMCP server."""
     mcp.tool(compare_assets)
@@ -307,5 +499,12 @@ def register(mcp: FastMCP) -> None:
     mcp.tool(get_rolling_risk)
     mcp.tool(get_dividend_info)
     mcp.tool(get_benchmark_metrics)
+    mcp.tool(get_index_alpha)
+    mcp.tool(get_information_ratio)
     mcp.tool(get_asset_returns)
     mcp.tool(get_rolling_returns)
+    mcp.tool(get_benchmark_history)
+    mcp.tool(get_covariance_matrix)
+    mcp.tool(get_assets_drawdowns)
+    mcp.tool(get_assets_return_moments)
+    mcp.tool(get_assets_distribution_fit)

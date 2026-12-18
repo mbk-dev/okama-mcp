@@ -240,6 +240,8 @@ class TestBenchmarkMetrics:
         mock.index_corr = MagicMock(return_value=corr)
         mock.tracking_difference_annualized = MagicMock(return_value=td)
         mock.tracking_error = MagicMock(return_value=te)
+        mock.index_alpha = MagicMock(return_value=td)
+        mock.index_information_ratio = MagicMock(return_value=corr)
         with patch("okama_mcp.tools.asset_list.ok.AssetList", return_value=mock) as m:
             out = al_tool.get_benchmark_metrics("SP500TR.INDX", ["GLD.US"], ccy="USD")
         # benchmark must be first in the AssetList
@@ -249,6 +251,9 @@ class TestBenchmarkMetrics:
         assert out["correlation"] == {"GLD.US": 0.72}
         assert out["tracking_difference_annualized"] == {"GLD.US": 0.012}
         assert out["tracking_error"] == {"GLD.US": 0.048}
+        assert out["alpha"] == {"GLD.US": 0.012}
+        assert out["information_ratio"] == {"GLD.US": 0.72}
+        mock.index_alpha.assert_called_once_with(rolling_window=None, rf_return=0.0)
 
     def test_empty_benchmark_rejected(self) -> None:
         with pytest.raises(OkamaMcpError):
@@ -360,5 +365,34 @@ class TestServerRegistration:
         assert "get_rolling_risk" in names
         assert "get_dividend_info" in names
         assert "get_benchmark_metrics" in names
+        assert {"get_index_alpha", "get_information_ratio"} <= names
         assert "get_asset_returns" in names
         assert "get_rolling_returns" in names
+
+
+def test_active_history() -> None:
+    frame = pd.DataFrame({"A.US": [float("nan"), 0.02]}, index=pd.period_range("2023-01", periods=2, freq="M"))
+    with patch.object(al_tool.ok, "AssetList") as build:
+        al = build.return_value
+        al.index_alpha.return_value = frame
+        al.index_information_ratio.return_value = frame * 10
+        rates = {"2023-01": 0.001, "2022-11": 0.002}
+        result = al_tool.get_index_alpha("B.US", ["A.US"], rolling_window=12, rf_return=rates)
+        assert build.call_args.args[0] == ["B.US", "A.US"]
+        args = al.index_alpha.call_args.kwargs
+        assert args["rolling_window"] == 12
+        assert args["rf_return"].to_dict() == {pd.Period(k, freq="M"): v for k, v in rates.items()}
+        assert result["latest"] == {"A.US": 0.02}
+        assert result["series"]["data"] == [[None], [0.02]]
+        al_tool.get_index_alpha("B.US", ["A.US"], rf_return=0.04)
+        al.index_alpha.assert_called_with(rolling_window=None, rf_return=0.04)
+        ratio = al_tool.get_information_ratio("B.US", ["A.US"], rolling_window=60)
+        al.index_information_ratio.assert_called_once_with(rolling_window=60)
+        assert ratio["latest"] == {"A.US": 0.2}
+
+
+@pytest.mark.parametrize("kwargs", [{"rf_return": {"2024-13": 0.01}}, {"rolling_window": 11}])
+def test_invalid_alpha_inputs(kwargs: dict) -> None:
+    with patch.object(al_tool.ok, "AssetList") as build, pytest.raises(OkamaMcpError):
+        al_tool.get_index_alpha("B.US", ["A.US"], **kwargs)
+    build.assert_not_called()

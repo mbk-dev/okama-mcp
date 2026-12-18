@@ -13,11 +13,11 @@ classifiers = [
     "Topic :: Office/Business :: Financial :: Investment",
 ]
 dependencies = [
-    "okama>=4.0.0",
+    "okama>=4.1.2",
     "fastmcp>=4.0.11,<5",
     "pydantic>=2.0",
     "scipy>=1.11",
-    "okama-planner[reports]>=0.5.1,<0.6.0",
+    "okama-planner[reports]>=0.5.2,<0.6.0",
 ]
 
 [project.urls]

@@ -7,21 +7,23 @@ the thread-safe OO matplotlib helpers from `okama_mcp.rendering`.
 
 from __future__ import annotations
 
+from itertools import combinations
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import okama as ok
 import pandas as pd
 import scipy.stats
 from fastmcp import FastMCP
+from matplotlib.ticker import PercentFormatter
 from fastmcp.utilities.types import Image
 
-from okama_mcp.schemas import CashflowSpec, FinPlanSpec, FrontierSpec, MCSpec, PortfolioSpec
+from okama_mcp.schemas import BenchmarkMetric, CashflowSpec, FinPlanSpec, FrontierSpec, MCSpec, PortfolioSpec, RiskFreeReturn
 from okama_mcp.errors import OkamaMcpError, translates_okama_errors
 from okama_mcp.rendering import fig_to_png, make_figure
-from okama_mcp.tools.asset_list import _build_asset_list
-from okama_mcp.tools.frontier import _get_frontier
+from okama_mcp.tools.asset_list import _benchmark_frame, _benchmark_list, _build_asset_list, _risk_free_rate
+from okama_mcp.tools.frontier import _get_frontier, _random_points
 from okama_mcp.tools.macro import _resolve_plot_symbol
 from okama_mcp.tools.finplan import _get_plan
 from okama_mcp.tools.monte_carlo import _prepare_dcf, _prepare_mc
@@ -141,8 +143,8 @@ def plot_efficient_frontier(
         points["Mean return"].astype(float).values,
         marker="o", markersize=3, label="Efficient frontier",
     )
-    # Individual assets: risk/return Series may include inflation — keep symbols only.
-    risks = ef.risk_annual
+    # Use the latest risk estimate and omit inflation from the asset labels.
+    risks = ef.risk_annual.iloc[-1]
     returns = ef.mean_return
     for symbol in ef.symbols:
         if symbol in risks.index and symbol in returns.index:
@@ -164,17 +166,30 @@ def plot_monte_carlo(
     width: int = 1500,
     height: int = 900,
     save_path: str | None = None,
+    backtest: bool = False,
 ) -> Image | list[Image | str]:
-    """Monte Carlo forecast fan: percentile bands of future wealth over time.
+    """Monte Carlo forecast fan. Set backtest=True to continue from the historical closing balance.
 
     ``width``/``height``: PNG size in pixels (300-4000) for custom sizes/aspect ratios.
     ``save_path``: optional file path — also write the PNG there and report it
     (for clients that don't render MCP images inline, e.g. terminal clients).
     """
     pf, mc_spec = _prepare_dcf(portfolio, mc, cashflow)
-    mc_wealth = pf.dcf.monte_carlo_wealth(discounting="fv", include_negative_values=True)
-
     fig, ax = make_figure(width, height)
+    if backtest:
+        history = pf.dcf.wealth_index(discounting="fv", include_negative_values=False)[pf.symbol]
+        ax.plot(_plot_index_values(history.index), history, label="Backtest", color="black")
+        balance = history.iloc[-1]
+        if not np.isfinite(balance) or balance <= 0:
+            raise OkamaMcpError("The backtest has no positive ending balance to forecast")
+        # This request owns the strategy. Carry forward the balance and annual indexation.
+        strategy = pf.dcf.cashflow_parameters
+        strategy.initial_investment = float(balance)
+        if strategy.NAME == "fixed_amount" and strategy.frequency != "none":
+            # Count the opening month too (mbk-dev/okama#238).
+            strategy.amount *= (1 + strategy.indexation) ** (len(pf.ror) / 12)
+    mc_wealth = pf.dcf.monte_carlo_wealth(discounting="fv", include_negative_values=not backtest)
+
     x = _plot_index_values(mc_wealth.index)
     percentiles = sorted(mc_spec.percentiles)
     bands = {p: mc_wealth.quantile(p / 100.0, axis=1) for p in percentiles}
@@ -464,6 +479,223 @@ def plot_finplan_forecast(
 
 
 
+def _plot_active(
+    frame: pd.DataFrame,
+    benchmark: str,
+    rolling_window: int | None,
+    metric: str,
+    width: int,
+    height: int,
+    save_path: str | None,
+) -> Image | list[Image | str]:
+    if frame.dropna(how="all").empty:
+        raise OkamaMcpError("No valid estimates to plot for this period and window")
+    fig, ax = make_figure(width, height)
+    dates = frame.index.to_timestamp(how="end").normalize()
+    ax.axhline(0, color="grey", linewidth=0.9)
+    for name, values in frame.items():
+        ax.plot(dates, values, label=str(name), marker=".", markersize=3)
+    if metric == "alpha" or metric.startswith("tracking_"):
+        ax.yaxis.set_major_formatter(PercentFormatter(1))
+    metric = "Jensen's alpha" if metric == "alpha" else metric.replace("_", " ").capitalize()
+    window = f"{rolling_window}-month rolling" if rolling_window else "expanding"
+    ax.set(title=f"{metric} vs {benchmark} ({window})", ylabel=metric, xlabel="Window end")
+    ax.legend()
+    fig.tight_layout()
+    return _render(fig, save_path)
+
+
+@translates_okama_errors
+def plot_index_alpha(
+    benchmark: str,
+    symbols: list[str],
+    ccy: str = "USD",
+    first_date: str | None = None,
+    last_date: str | None = None,
+    portfolios: list[PortfolioSpec] | None = None,
+    rolling_window: int | None = None,
+    rf_return: RiskFreeReturn = 0.0,
+    width: int = 1500,
+    height: int = 900,
+    save_path: str | None = None,
+) -> Image | list[Image | str]:
+    """Plot annualized Jensen's alpha against the benchmark.
+
+    Use an expanding window by default or rolling_window >= 12 months.
+    rf_return is an effective annual rate (0.04 for 4%) or a YYYY-MM mapping
+    of monthly decimal returns in ccy. Missing months are never zero-filled.
+    Optionally save the PNG to save_path.
+    """
+    rate = _risk_free_rate(rf_return)
+    al = _benchmark_list(benchmark, symbols, ccy, first_date, last_date, portfolios, rolling_window)
+    frame = al.index_alpha(rolling_window=rolling_window, rf_return=rate)
+    return _plot_active(frame, benchmark, rolling_window, "alpha", width, height, save_path)
+
+
+@translates_okama_errors
+def plot_information_ratio(
+    benchmark: str,
+    symbols: list[str],
+    ccy: str = "USD",
+    first_date: str | None = None,
+    last_date: str | None = None,
+    portfolios: list[PortfolioSpec] | None = None,
+    rolling_window: int | None = None,
+    width: int = 1500,
+    height: int = 900,
+    save_path: str | None = None,
+) -> Image | list[Image | str]:
+    """Plot annualized information ratios against the benchmark.
+
+    Use an expanding window by default or rolling_window >= 12 months.
+    Optionally save the PNG to save_path.
+    """
+    al = _benchmark_list(benchmark, symbols, ccy, first_date, last_date, portfolios, rolling_window)
+    frame = al.index_information_ratio(rolling_window=rolling_window)
+    return _plot_active(frame, benchmark, rolling_window, "information_ratio", width, height, save_path)
+
+
+@translates_okama_errors
+def plot_portfolio_weights(
+    portfolio: PortfolioSpec,
+    width: int = 1500,
+    height: int = 900,
+    save_path: str | None = None,
+) -> Image | list[Image | str]:
+    """Plot monthly portfolio weights with vertical lines on rebalancing dates."""
+    _, pf = _get_portfolio(portfolio)
+    weights = pf.weights_ts
+    fig, ax = make_figure(width, height)
+    for date in _plot_index_values(pf.rebalancing_events.index):
+        ax.axvline(date, linewidth=0.6, color="grey", alpha=0.35)
+    for name, values in weights.items():
+        ax.plot(_plot_index_values(weights.index), values, label=str(name))
+    ax.yaxis.set_major_formatter(PercentFormatter(1))
+    ax.set(title="Portfolio weights and rebalancing dates", ylabel="Weight")
+    ax.legend()
+    fig.tight_layout()
+    return _render(fig, save_path)
+
+
+@translates_okama_errors
+def plot_benchmark_history(
+    benchmark: str,
+    symbols: list[str],
+    metric: BenchmarkMetric = "beta",
+    rolling_window: int | None = None,
+    ccy: str = "USD",
+    first_date: str | None = None,
+    last_date: str | None = None,
+    portfolios: list[PortfolioSpec] | None = None,
+    width: int = 1500,
+    height: int = 900,
+    save_path: str | None = None,
+) -> Image | list[Image | str]:
+    """Plot a benchmark metric over time, expanding or rolling (at least 12 months)."""
+    al = _benchmark_list(benchmark, symbols, ccy, first_date, last_date, portfolios, rolling_window)
+    frame = _benchmark_frame(al, metric, rolling_window)
+    return _plot_active(frame, benchmark, rolling_window, metric, width, height, save_path)
+
+
+@translates_okama_errors
+def plot_risk_return(
+    symbols: list[str],
+    kind: Literal["cagr", "mean"] = "cagr",
+    ccy: str = "USD",
+    first_date: str | None = None,
+    last_date: str | None = None,
+    portfolios: list[PortfolioSpec] | None = None,
+    width: int = 1500,
+    height: int = 900,
+    save_path: str | None = None,
+) -> Image | list[Image | str]:
+    """Scatter annualized risk against CAGR or annual mean return for assets and portfolios."""
+    al = _build_asset_list(symbols, ccy, first_date, last_date, inflation=False, portfolios=portfolios)
+    risks = al.risk_annual.iloc[-1]
+    returns = al.get_cagr().iloc[-1] if kind == "cagr" else al.mean_return
+    fig, ax = make_figure(width, height)
+    for symbol in al.symbols:
+        point = risks[symbol], returns[symbol]
+        ax.scatter(*point)
+        ax.annotate(symbol, point, xytext=(4, 4), textcoords="offset points")
+    ax.set(xlabel="Annualized risk", ylabel="CAGR" if kind == "cagr" else "Annual mean return",
+           title=f"Risk and return ({ccy})")
+    ax.xaxis.set_major_formatter(PercentFormatter(1))
+    ax.yaxis.set_major_formatter(PercentFormatter(1))
+    fig.tight_layout()
+    return _render(fig, save_path)
+
+
+def _frontier_chart(width: int, height: int, title: str, ylabel: str = "CAGR") -> tuple[Any, Any]:
+    fig, ax = make_figure(width, height)
+    ax.set(title=title, xlabel="Annualized risk", ylabel=ylabel)
+    ax.xaxis.set_major_formatter(PercentFormatter(1))
+    ax.yaxis.set_major_formatter(PercentFormatter(1))
+    return fig, ax
+
+
+@translates_okama_errors
+def plot_random_portfolios(
+    frontier: FrontierSpec, n: int = 1000, width: int = 1500, height: int = 900, save_path: str | None = None,
+) -> Image | list[Image | str]:
+    """Scatter random portfolios against the efficient frontier. Single-period sample CAGR is approximate."""
+    spec, ef = _get_frontier(frontier)
+    points = _random_points(spec, ef, n)
+    curve = ef.ef_points
+    fig, ax = _frontier_chart(width, height, f"Random portfolios ({spec.ccy})")
+    ax.scatter(points["Risk"], points["CAGR"], s=10, alpha=0.4, label=f"{n} portfolios")
+    ax.plot(curve["Risk"], curve["CAGR"], color="tab:orange", label="Efficient frontier")
+    ax.legend()
+    return _render(fig, save_path)
+
+
+@translates_okama_errors
+def plot_pair_frontiers(
+    frontier: FrontierSpec, width: int = 1500, height: int = 900, save_path: str | None = None,
+) -> Image | list[Image | str]:
+    """Compare pairwise frontiers over the common history using the selected model and pair bounds."""
+    spec, ef = _get_frontier(frontier)
+    y = "CAGR" if spec.model == "multi" else "Mean return"
+    fig, ax = _frontier_chart(width, height, f"Pairwise efficient frontiers ({spec.ccy})", y)
+    skipped = 0
+    for i, j in combinations(range(len(spec.assets)), 2):
+        bounds = [spec.bounds[i], spec.bounds[j]] if spec.bounds else None
+        if bounds and not bounds[0][0] + bounds[1][0] <= 1 <= bounds[0][1] + bounds[1][1]:
+            skipped += 1
+            continue
+        pair = spec.model_copy(update={
+            "assets": [spec.assets[i], spec.assets[j]],
+            "bounds": bounds,
+            "first_date": ef.first_date.strftime("%Y-%m"), "last_date": ef.last_date.strftime("%Y-%m"),
+        })
+        _, pair_ef = _get_frontier(pair)
+        points = pair_ef.ef_points
+        ax.plot(points["Risk"], points[y], label=f"{ef.symbols[i]} / {ef.symbols[j]}")
+    if not ax.lines:
+        raise OkamaMcpError("No feasible asset pairs under the specified weight bounds")
+    if skipped:
+        ax.set_title(f"{ax.get_title()} · {skipped} infeasible pairs omitted")
+    ax.legend()
+    return _render(fig, save_path)
+
+
+@translates_okama_errors
+def plot_capital_market_line(
+    frontier: FrontierSpec, rf_return: float = 0.0, width: int = 1500, height: int = 900, save_path: str | None = None,
+) -> Image | list[Image | str]:
+    """Plot the capital market line using annual mean return for single-period or CAGR for multi-period."""
+    spec, ef = _get_frontier(frontier)
+    curve = ef.ef_points
+    single = spec.model == "single"
+    y = "Mean return" if single else "CAGR"
+    tangency = ef.get_tangency_portfolio(rf_return=rf_return, rate_of_return="mean_return" if single else "cagr")
+    fig, ax = _frontier_chart(width, height, f"Capital market line ({spec.ccy})", y)
+    ax.plot(curve["Risk"], curve[y], label="Efficient frontier")
+    ax.plot([0, tangency["Risk"]], [rf_return, tangency["Rate_of_return"]], "o--", label="Capital market line")
+    ax.legend()
+    return _render(fig, save_path)
+
+
 def register(mcp: FastMCP) -> None:
     """Register chart tools with the FastMCP server."""
     mcp.tool(plot_wealth_index)
@@ -472,8 +704,16 @@ def register(mcp: FastMCP) -> None:
     mcp.tool(plot_transition_map)
     mcp.tool(plot_monte_carlo)
     mcp.tool(plot_assets)
+    mcp.tool(plot_index_alpha)
+    mcp.tool(plot_information_ratio)
     mcp.tool(plot_irr_distribution)
     mcp.tool(plot_qq)
     mcp.tool(plot_hist_fit)
     mcp.tool(plot_macro)
     mcp.tool(plot_finplan_forecast)
+    mcp.tool(plot_portfolio_weights)
+    mcp.tool(plot_benchmark_history)
+    mcp.tool(plot_risk_return)
+    mcp.tool(plot_random_portfolios)
+    mcp.tool(plot_pair_frontiers)
+    mcp.tool(plot_capital_market_line)

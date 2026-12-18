@@ -17,6 +17,7 @@ import okama as ok
 from fastmcp import FastMCP
 
 from okama_mcp.errors import OkamaMcpError, translates_okama_errors
+from okama_mcp.schemas import HistoryYears, MonthlyRates
 from okama_mcp.serialization import dataframe_to_json, series_to_json, value_to_json
 
 
@@ -96,9 +97,9 @@ def _resolve_plot_symbol(value: str) -> tuple[str, str]:
     return _normalise_indicator(value), "RATIO"
 
 
-def _describe(obj: Any) -> dict[str, Any]:
+def _describe(obj: Any, years: HistoryYears | None) -> dict[str, Any]:
     """Serialise a macro object's ``describe()`` table (small fixed-shape frame)."""
-    return dataframe_to_json(obj.describe(), full=True)
+    return dataframe_to_json(obj.describe(years=tuple(years)) if years else obj.describe(), full=True)
 
 
 # ---------------------------------------------------------------------------
@@ -115,8 +116,10 @@ def get_inflation(
     include_rolling: bool = False,
     include_describe: bool = False,
     full: bool = False,
+    years: HistoryYears | None = None,
+    monthly_overrides: MonthlyRates | None = None,
 ) -> dict[str, Any]:
-    """Return historical inflation for a currency.
+    """Return inflation, optionally overriding monthly decimal rates by YYYY-MM for this call only.
 
     Parameters
     ----------
@@ -138,6 +141,8 @@ def get_inflation(
     symbol = _normalise_symbol(currency, "INFL")
     infl = ok.Inflation(symbol=symbol, first_date=first_date, last_date=last_date)
 
+    for date, value in sorted((monthly_overrides or {}).items()):
+        infl.set_values_monthly(date=date, value=value)
     out: dict[str, Any] = _metadata(infl)
     out["values_monthly"] = series_to_json(infl.values_monthly, full=full)
     out["annual_inflation"] = series_to_json(infl.annual_inflation_ts, full=True)
@@ -147,7 +152,7 @@ def get_inflation(
     if include_rolling:
         out["rolling_inflation"] = series_to_json(infl.rolling_inflation, full=full)
     if include_describe:
-        out["describe"] = _describe(infl)
+        out["describe"] = _describe(infl, years)
     return out
 
 
@@ -159,6 +164,7 @@ def get_central_bank_rate(
     frequency: str = "monthly",
     include_describe: bool = False,
     full: bool = False,
+    years: HistoryYears | None = None,
 ) -> dict[str, Any]:
     """Return a historical central-bank / money-market rate.
 
@@ -190,7 +196,7 @@ def get_central_bank_rate(
     else:
         out["values_monthly"] = series_to_json(rate.values_monthly, full=full)
     if include_describe:
-        out["describe"] = _describe(rate)
+        out["describe"] = _describe(rate, years)
     return out
 
 
@@ -201,6 +207,7 @@ def get_indicator(
     last_date: str | None = None,
     include_describe: bool = False,
     full: bool = False,
+    years: HistoryYears | None = None,
 ) -> dict[str, Any]:
     """Return a macro indicator series (the RATIO namespace, e.g. CAPE10).
 
@@ -224,7 +231,7 @@ def get_indicator(
     out: dict[str, Any] = _metadata(ind)
     out["values_monthly"] = series_to_json(ind.values_monthly, full=full)
     if include_describe:
-        out["describe"] = _describe(ind)
+        out["describe"] = _describe(ind, years)
     return out
 
 

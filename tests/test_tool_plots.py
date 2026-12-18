@@ -114,7 +114,7 @@ def _make_frontier_mock() -> SimpleNamespace:
             "BND.US": [1.0, 0.6, 0.3, 0.0],
         }
     )
-    ef.risk_annual = pd.Series({"SPY.US": 0.17, "BND.US": 0.05})
+    ef.risk_annual = pd.DataFrame({"SPY.US": [0.15, 0.17], "BND.US": [0.06, 0.05]})
     # mean_return may carry an inflation entry — the tool must filter to symbols.
     ef.mean_return = pd.Series({"SPY.US": 0.10, "BND.US": 0.04, "USD.INFL": 0.025})
     return ef
@@ -342,7 +342,8 @@ class TestServerRegistration:
 
         tools = await mcp.list_tools()
         names = {t.name for t in tools}
-        for tool in ("plot_wealth_index", "plot_drawdowns", "plot_efficient_frontier",
+        for tool in ("plot_index_alpha", "plot_information_ratio",
+                     "plot_wealth_index", "plot_drawdowns", "plot_efficient_frontier",
                      "plot_monte_carlo", "plot_assets", "plot_irr_distribution",
                      "plot_transition_map", "plot_qq", "plot_hist_fit", "plot_macro"):
             assert tool in names
@@ -517,3 +518,50 @@ class TestPlotFinPlanForecast:
 
         names = {t.name for t in await mcp.list_tools()}
         assert {"plot_finplan_forecast", "finplan_forecast", "finplan_backtest"} <= names
+
+
+@pytest.mark.parametrize("metric", ["index_alpha", "information_ratio"])
+def test_active_plot(metric: str) -> None:
+    frame = pd.DataFrame({"A.US": [-0.01, 0.02]}, index=pd.period_range("2020-01", periods=2, freq="M"))
+    with patch("okama_mcp.tools.asset_list.ok.AssetList") as build, patch.object(
+        plots_tool, "_render", wraps=plots_tool._render
+    ) as render:
+        method = build.return_value.index_alpha if metric == "index_alpha" else build.return_value.index_information_ratio
+        method.return_value = frame
+        image = getattr(plots_tool, f"plot_{metric}")("B.US", ["A.US"], rolling_window=60, width=640, height=480)
+        assert image.data.startswith(PNG_MAGIC)
+        assert struct.unpack(">II", image.data[16:24]) == (640, 480)
+        assert method.call_args.kwargs["rolling_window"] == 60
+        ax = render.call_args.args[0].axes[0]
+        assert ("%" in ax.yaxis.get_major_formatter()(0.02)) == (metric == "index_alpha")
+
+
+def test_active_chart_marks_isolated_month_end_estimates() -> None:
+    frame = pd.DataFrame({"A.US": [0.02, np.nan, 0.03]}, index=pd.period_range("2020-01", periods=3, freq="M"))
+    with patch("okama_mcp.tools.asset_list.ok.AssetList") as build, patch.object(plots_tool, "_render") as render:
+        build.return_value.index_alpha.return_value = frame
+        plots_tool.plot_index_alpha("B.US", ["A.US"])
+    line = next(line for line in render.call_args.args[0].axes[0].lines if line.get_label() == "A.US")
+    assert line.get_marker() not in (None, "None", "")
+    assert list(pd.DatetimeIndex(line.get_xdata()).day) == [31, 29, 31]
+    assert np.isnan(line.get_ydata()[1])
+
+
+def test_backtest_starts_forecast_at_last_balance() -> None:
+    pf = MagicMock(symbol="P.PF")
+    pf.dcf.cashflow_parameters.NAME = "percentage"
+    pf.dcf.wealth_index.return_value = pd.DataFrame({"P.PF": [100, 130]}, index=pd.period_range("2020-01", periods=2, freq="M"))
+    pf.dcf.monte_carlo_wealth.return_value = pd.DataFrame({0: [130, 140]}, index=pd.period_range("2020-02", periods=2, freq="M"))
+    spec = SimpleNamespace(percentiles=[50], scenarios=1, period_years=1, distribution="norm")
+    with patch.object(plots_tool, "_prepare_dcf", return_value=(pf, spec)):
+        assert plots_tool.plot_monte_carlo(VALID_SPEC, {}, {}, backtest=True).data.startswith(PNG_MAGIC)
+        assert pf.dcf.cashflow_parameters.initial_investment == 130
+
+
+def test_frontier_labels_use_latest_annual_risk() -> None:
+    with patch.object(fr_tool.ok, "EfficientFrontierSingle", return_value=_make_frontier_mock()), patch.object(
+        plots_tool, "_render"
+    ) as render:
+        plots_tool.plot_efficient_frontier({**FRONTIER_SPEC, "model": "single"})
+    ax = render.call_args.args[0].axes[0]
+    assert {text.get_text(): text.xy for text in ax.texts} == {"SPY.US": (0.17, 0.10), "BND.US": (0.05, 0.04)}

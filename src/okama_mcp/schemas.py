@@ -60,7 +60,7 @@ class RebalanceSpec(BaseModel):
 
     period: RebalancingPeriod = Field(
         default="year",
-        description="Rebalancing frequency; 'none' means weights are never rebalanced",
+        description="Rebalancing frequency; 'none' means no calendar events, but deviation thresholds still apply",
     )
     abs_deviation: float | None = Field(
         default=None,
@@ -262,10 +262,13 @@ CashflowAdapter: TypeAdapter[Any] = TypeAdapter(CashflowSpec)
 
 
 class FrontierSpec(BaseModel):
-    """Specification of a multi-period Efficient Frontier optimisation."""
+    """Efficient frontier. Single-period uses mean returns, multi-period uses CAGR."""
 
     model_config = ConfigDict(extra="forbid")
 
+    model: Literal["multi", "single"] = Field(
+        default="multi", description="Multi-period with rebalancing, or single-period mean-variance optimization."
+    )
     assets: list[str | PortfolioSpec] = Field(
         min_length=2,
         description=(
@@ -283,13 +286,15 @@ class FrontierSpec(BaseModel):
     n_points: int = Field(default=20, ge=2, le=200, description="Resolution of the EF curve")
     rebalancing_strategy: RebalanceSpec = Field(
         default_factory=RebalanceSpec,
-        description="Rebalancing strategy (period and optional deviation thresholds)",
+        description="Multi-period frontier optimization uses only the calendar period and ignores deviations.",
     )
     inflation: bool = False
     full_frontier: bool = True
 
     @model_validator(mode="after")
     def _validate_bounds(self) -> FrontierSpec:
+        if self.model == "single" and self.rebalancing_strategy != RebalanceSpec():
+            raise ValueError("Custom rebalancing is only supported by the multi-period frontier")
         if self.bounds is None:
             return self
         if len(self.bounds) != len(self.assets):
@@ -475,3 +480,14 @@ class PlannerReportBrand(BaseModel):
     contact: str = "team@example.invalid"
     color: str = Field(default="244C66", pattern=r"^[0-9a-fA-F]{6}$")
     logo: str | None = None
+
+
+_Rate = Annotated[float, Field(strict=True, gt=-1, allow_inf_nan=False)]
+_Month = Annotated[str, Field(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")]
+RiskFreeReturn = _Rate | Annotated[dict[_Month, _Rate], Field(min_length=1)]
+BenchmarkMetric = Literal["beta", "correlation", "tracking_difference", "tracking_difference_annualized", "tracking_error"]
+Percentiles = Annotated[list[Annotated[int, Field(ge=0, le=100)]], Field(min_length=1, max_length=101)]
+HistoryYears = Annotated[list[Annotated[int, Field(gt=0)]], Field(min_length=1)]
+MonthlyRates = dict[_Month, _Rate]
+ScenarioCount = Annotated[int, Field(ge=0, description="Number of individual scenarios to include, starting at zero")]
+SurvivalThreshold = Annotated[float, Field(ge=0, le=1)]
