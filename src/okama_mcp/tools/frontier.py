@@ -8,10 +8,14 @@ optimisations.
 
 from __future__ import annotations
 
+import math
+import re
 from typing import Any
 
 import okama as ok
 from fastmcp import FastMCP
+from fastmcp.exceptions import ToolError
+from okama.frontier.errors import FrontierSolverError, InsufficientFrontierHistoryError
 from pydantic import ValidationError
 
 from okama_mcp.cache import SpecCache, make_key
@@ -20,6 +24,31 @@ from okama_mcp.errors import OkamaMcpError, translates_okama_errors
 from okama_mcp.schemas import FrontierSpec
 from okama_mcp.serialization import dataframe_to_json, value_to_json
 from okama_mcp.tools.portfolio import _asset_symbols, _resolve_assets
+
+
+class PublicFrontierError(ToolError, OkamaMcpError):
+    """Only expose authored grid diagnostics and validated numeric targets."""
+
+
+def _frontier_points(ef: Any) -> Any:
+    try:
+        return ef.ef_points
+    except InsufficientFrontierHistoryError as exc:
+        raise PublicFrontierError(
+            "Too few common monthly returns for the efficient frontier. "
+            "Extend the date range or choose assets with more overlapping history."
+        ) from exc
+    except FrontierSolverError as exc:
+        match = re.fullmatch(
+            r"No solution found for target CAGR value: (-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)\.",
+            str(exc),
+        )
+        if match and math.isfinite(target := float(match[1])):
+            raise PublicFrontierError(
+                f"No solution found for automatically generated target CAGR value: {target}."
+            ) from exc
+        raise PublicFrontierError("The optimizer could not compute the efficient frontier.") from exc
+
 
 _VALID_ROR_KINDS = ("cagr", "mean_return")
 _MDP_METRIC_KEYS = ("CAGR", "Risk", "Diversification ratio")
@@ -99,7 +128,7 @@ def build_efficient_frontier(frontier: FrontierSpec) -> dict[str, Any]:
         "ccy": getattr(ef, "currency", spec.ccy),
         "first_date": value_to_json(getattr(ef, "first_date", None)),
         "last_date": value_to_json(getattr(ef, "last_date", None)),
-        "ef_points": dataframe_to_json(ef.ef_points),
+        "ef_points": dataframe_to_json(_frontier_points(ef)),
     }
 
 
