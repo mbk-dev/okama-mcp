@@ -16,12 +16,19 @@ import pandas as pd
 from fastmcp import FastMCP
 from pydantic import Field
 
-from okama_mcp.discovery import namespace_usage, reject_macro_symbols, symbol_namespace
+from okama_mcp.discovery import index_guidance, namespace_usage, reject_macro_symbols, symbol_namespace
 from okama_mcp.errors import OkamaMcpError, PublicInputError, translates_okama_errors
 from okama_mcp.serialization import value_to_json
 
 MAX_RESULTS = 50
 _VALID_KINDS = ("all", "assets", "macro")
+_ALIASES = {
+    "вклад": "OKID.INDX", "депозит": "OKID.INDX", "bank deposit": "OKID.INDX",
+    "мосбиржа": "MCFTR.INDX", "индекс мосбиржи": "MCFTR.INDX",
+    "russian equities": "MCFTR.INDX", "акции рф": "MCFTR.INDX",
+    "вклады": "OKID.INDX", "депозиты": "OKID.INDX",
+    "deposit": "OKID.INDX", "deposits": "OKID.INDX",
+}
 
 
 # ---------------------------------------------------------------------------
@@ -81,7 +88,7 @@ def _order_search(frame: pd.DataFrame, query: str, oldest_first: bool) -> pd.Dat
     if frame.empty:
         return frame
     columns = _search_columns(frame)
-    rank = pd.Series(3, index=frame.index)
+    rank = pd.Series(3.0, index=frame.index)
     if query:
         value = query.casefold()
         for values in columns.values():
@@ -90,6 +97,9 @@ def _order_search(frame: pd.DataFrame, query: str, oldest_first: bool) -> pd.Dat
             rank.loc[columns[name].eq(value)] = 1
         for name in ("symbol", "ticker", "isin"):
             rank.loc[columns[name].eq(value)] = 0
+    alias = _ALIASES.get(query.casefold())
+    if alias:
+        rank.loc[(columns["symbol"] == alias.casefold()) & (rank > 1)] = 1.5
     ordering = pd.DataFrame({"symbol": columns["symbol"], "rank": rank}, index=frame.index)
     keys = ["rank", "symbol"] if query else ["symbol"]
     if oldest_first:
@@ -99,6 +109,31 @@ def _order_search(frame: pd.DataFrame, query: str, oldest_first: bool) -> pd.Dat
         keys = ["date", "symbol"]
     order = ordering.sort_values(keys, kind="stable", na_position="last").index
     return frame.loc[order]
+
+
+def _expanded_candidates(query: str, namespace: str | None) -> tuple[pd.DataFrame, Exception | None]:
+    """Merge alias rows while retaining successful literal matches on failure."""
+    alias = _ALIASES.get(query.casefold())
+    catalog_error: Exception | None = None
+    if alias and namespace == "INDX":
+        catalog = _search_candidates("", namespace)
+        mask = pd.Series(False, index=catalog.index)
+        for values in _search_columns(catalog).values():
+            mask |= values.str.contains(query.casefold(), regex=False)
+        df = catalog.loc[mask]
+    else:
+        df = _search_candidates(query, namespace)
+    if alias and (namespace is None or namespace == "INDX"):
+        if namespace is None:
+            try:
+                catalog = ok.search("", namespace="INDX", response_format="frame").copy()
+            except Exception as exc:  # noqa: BLE001 — preserve successful literal results
+                catalog_error = exc
+                catalog = pd.DataFrame()
+        if "symbol" in catalog:
+            matched = catalog.loc[catalog["symbol"].astype("string").str.upper() == alias]
+            df = pd.concat([df, matched], ignore_index=True).drop_duplicates(subset="symbol")
+    return df, catalog_error
 
 
 @translates_okama_errors
@@ -115,9 +150,10 @@ def search_assets(
     Parameters
     ----------
     query : str
-        Literal free-text query (case-insensitive). Exact identifiers and names
-        rank before prefix/substring matches. Examples: 'gold', 'SPY', 'Apple',
-        'Сбербанк', 'US78462F1030'. Leave empty only with ``namespace`` to
+        Case-insensitive free-text query. Exact identifiers and names rank first,
+        followed by aliases, then prefix/substring matches. Aliases may add
+        catalog hits that do not literally match the query. Examples: 'gold', 'SPY',
+        'Apple', 'Сбербанк', 'US78462F1030'. Leave empty only with ``namespace`` to
         browse that namespace.
     namespace : str, optional
         Restrict the search to one namespace (e.g. 'US', 'MOEX', 'XETR').
@@ -155,12 +191,14 @@ def search_assets(
     if offset < 0:
         raise PublicInputError("offset must be non-negative")
 
-    df = _search_candidates(query, namespace)
+    df, catalog_error = _expanded_candidates(query, namespace)
     if asset_type is not None:
         if "type" not in df.columns:
             raise OkamaMcpError("okama search results do not include a type field")
         types = df["type"].astype("string").str.casefold()
         df = df.loc[types == asset_type.casefold()]
+    if df.empty and catalog_error is not None:
+        raise catalog_error
     df = _order_search(df, query, oldest_first)
 
     total = int(len(df))
@@ -169,9 +207,10 @@ def search_assets(
     assets, macro = _get_assets_namespaces(), _get_macro_namespaces()
     for row in rows:
         code = symbol_namespace(str(row.get("symbol", "")))
+        row.update(index_guidance(str(row.get("symbol", ""))))
         row["namespace"] = code or None
         row["supports_asset_returns"] = namespace_usage(code, assets, macro)["supports_asset_returns"]
-    return {
+    result = {
         "count": total,
         "truncated": len(rows) < total,
         "results": [{k: value_to_json(v) for k, v in row.items()} for row in rows],
@@ -180,6 +219,9 @@ def search_assets(
         "has_more": has_more,
         "next_offset": offset + len(rows) if has_more else None,
     }
+    if catalog_error is not None:
+        result["guidance"] = "Index alias lookup failed; results may be incomplete. Retry the search."
+    return result
 
 
 @translates_okama_errors

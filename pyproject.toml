@@ -1,6 +1,6 @@
 [project]
 name = "okama-mcp"
-version = "3.1.0"
+version = "3.2.0"
 description = "MCP (Model Context Protocol) server exposing the okama investment portfolio toolkit to AI assistants"
 authors = [{ name = "Sergey Kikevich", email = "sergey@rostsber.ru" }]
 readme = "README.md"

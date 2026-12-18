@@ -79,6 +79,12 @@ def compare_assets(
         Include the inflation series in ``describe()`` (limits date range by ~1 month).
     portfolios : list[dict], optional
         Optional list of portfolio specs to include as components alongside ``symbols``.
+    rf_return : float, default 0.0
+        Annual risk-free rate for the Sharpe ratio, as a decimal (0.10 = 10%).
+        For historical analysis, a bank deposit index in the same currency
+        over the same period can serve as a proxy (e.g. OKID.INDX for RUB).
+        Use its annualized arithmetic mean return to match the Sharpe calculation.
+        State the chosen rate, source and assumptions.
     """
     al = _build_asset_list(symbols, ccy, first_date, last_date, inflation, portfolios=portfolios)
     desc = al.describe(years=tuple(years)) if years else al.describe()

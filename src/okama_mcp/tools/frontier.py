@@ -8,18 +8,48 @@ optimisations.
 
 from __future__ import annotations
 
+import math
+import re
 from typing import Any
 
 import okama as ok
 import pandas as pd
 from fastmcp import FastMCP
+from fastmcp.exceptions import ToolError
+from okama.frontier.errors import FrontierSolverError, InsufficientFrontierHistoryError
 from pydantic import ValidationError
 
 from okama_mcp.cache import SpecCache, make_key
+from okama_mcp.discovery import proxy_warnings
 from okama_mcp.errors import OkamaMcpError, translates_okama_errors
 from okama_mcp.schemas import FrontierSpec
 from okama_mcp.serialization import dataframe_to_json, value_to_json
-from okama_mcp.tools.portfolio import _resolve_assets
+from okama_mcp.tools.portfolio import _asset_symbols, _resolve_assets
+
+
+class PublicFrontierError(ToolError, OkamaMcpError):
+    """Only expose authored grid diagnostics and validated numeric targets."""
+
+
+def _frontier_points(ef: Any) -> Any:
+    try:
+        return ef.ef_points
+    except InsufficientFrontierHistoryError as exc:
+        raise PublicFrontierError(
+            "Too few common monthly returns for the efficient frontier. "
+            "Extend the date range or choose assets with more overlapping history."
+        ) from exc
+    except FrontierSolverError as exc:
+        match = re.fullmatch(
+            r"No solution found for target CAGR value: (-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)\.",
+            str(exc),
+        )
+        if match and math.isfinite(target := float(match[1])):
+            raise PublicFrontierError(
+                f"No solution found for automatically generated target CAGR value: {target}."
+            ) from exc
+        raise PublicFrontierError("The optimizer could not compute the efficient frontier.") from exc
+
 
 _VALID_ROR_KINDS = ("cagr", "mean_return")
 _MDP_METRIC_KEYS = ("Mean return", "CAGR", "Risk", "Diversification ratio")
@@ -98,12 +128,13 @@ def build_efficient_frontier(frontier: FrontierSpec) -> dict[str, Any]:
     """
     spec, ef = _get_frontier(frontier)
     return {
+        **proxy_warnings(_asset_symbols(spec.assets)),
         "spec": spec.model_dump(),
         "symbols": list(getattr(ef, "symbols", spec.assets)),
         "ccy": getattr(ef, "currency", spec.ccy),
         "first_date": value_to_json(getattr(ef, "first_date", None)),
         "last_date": value_to_json(getattr(ef, "last_date", None)),
-        "ef_points": dataframe_to_json(ef.ef_points),
+        "ef_points": dataframe_to_json(_frontier_points(ef)),
     }
 
 
@@ -118,7 +149,12 @@ def get_tangency_portfolio(
     Parameters
     ----------
     rf_return : float, default 0.0
-        Risk-free rate of return used to compute the Sharpe ratio.
+        Annual risk-free rate for the Sharpe ratio, as a decimal (0.10 = 10%).
+        For historical analysis, a bank deposit index in the same currency
+        over the same period can serve as a proxy (e.g. OKID.INDX for RUB).
+        Match rate_of_return: use the index CAGR for 'cagr' or its annualized
+        arithmetic mean return for 'mean_return'. State the chosen rate, source
+        and assumptions.
     rate_of_return : {'cagr', 'mean_return'}, default 'cagr'
         Definition of return used in the objective function. CAGR (geometric
         mean) is the more conservative choice; 'mean_return' uses arithmetic
@@ -136,6 +172,7 @@ def get_tangency_portfolio(
     ror = float(raw["Rate_of_return"])
     sharpe = (ror - rf_return) / risk if risk else None
     return {
+        **proxy_warnings(_asset_symbols(spec.assets)),
         "weights": _weights_dict(symbols, raw["Weights"]),
         "rate_of_return": value_to_json(ror),
         "risk": value_to_json(risk),
@@ -162,6 +199,7 @@ def get_min_variance_portfolio(frontier: FrontierSpec) -> dict[str, Any]:
                 "monthly_risk": value_to_json(monthly_risk), "monthly_mean_return": value_to_json(monthly_return)}
     risk, ror = ef.gmv_annual_values
     return {
+        **proxy_warnings(_asset_symbols(spec.assets)),
         "weights": _weights_dict(symbols, ef.gmv_annual_weights),
         "risk": value_to_json(float(risk)),
         "rate_of_return": value_to_json(float(ror)),
@@ -188,6 +226,7 @@ def get_most_diversified_portfolio(
         if k not in _MDP_METRIC_KEYS
     }
     return {
+        **proxy_warnings(_asset_symbols(spec.assets)),
         "weights": weights,
         "cagr": value_to_json(float(raw["CAGR"])),
         "risk": value_to_json(float(raw["Risk"])),

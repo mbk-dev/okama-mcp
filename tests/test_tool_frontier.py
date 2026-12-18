@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -236,3 +238,43 @@ class TestServerRegistration:
         assert "get_tangency_portfolio" in names
         assert "get_min_variance_portfolio" in names
         assert "get_most_diversified_portfolio" in names
+
+
+@pytest.mark.parametrize(
+    "symbol,alternative",
+    [
+        ("IMOEX.INDX", "MCFTR.INDX"),
+        ("FIND12M20.INDX", "OKID.INDX"),
+        ("MCFTR.INDX", None),
+        ("OKID.INDX", None),
+        ("FIND99M20.INDX", None),
+    ],
+)
+def test_proxy_warnings(symbol: str, alternative: str | None) -> None:
+    spec = {"assets": [symbol, "GLD.US"]}
+    with patch("okama_mcp.tools.frontier.ok.EfficientFrontier", return_value=_make_ef_mock()) as constructor:
+        result = fr_tool.build_efficient_frontier(spec)
+    assert result["spec"]["assets"] == spec["assets"]
+    assert constructor.call_args.kwargs["assets"] == [symbol, "GLD.US"]
+    if alternative:
+        assert alternative in str(result["warnings"])
+    else:
+        assert not result.get("warnings")
+
+
+@pytest.mark.parametrize(
+    "tool",
+    [
+        fr_tool.build_efficient_frontier,
+        fr_tool.get_tangency_portfolio,
+        fr_tool.get_min_variance_portfolio,
+        fr_tool.get_most_diversified_portfolio,
+    ],
+)
+def test_nested_proxy_warnings_are_deduplicated(tool: Callable[..., dict[str, Any]]) -> None:
+    spec = fr_tool._validate({"assets": ["IMOEX.INDX", {"assets": ["IMOEX.INDX", "FIND12M20.INDX"]}]})
+    with patch.object(fr_tool, "_get_frontier", return_value=(spec, _make_ef_mock())):
+        result = tool(spec)
+    assert len(result["warnings"]) == 2
+    assert "MCFTR.INDX" in str(result["warnings"])
+    assert "OKID.INDX" in str(result["warnings"])

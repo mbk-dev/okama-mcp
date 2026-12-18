@@ -23,7 +23,7 @@ from okama_mcp.schemas import BenchmarkMetric, CashflowSpec, FinPlanSpec, Fronti
 from okama_mcp.errors import OkamaMcpError, translates_okama_errors
 from okama_mcp.rendering import fig_to_png, make_figure
 from okama_mcp.tools.asset_list import _benchmark_frame, _benchmark_list, _build_asset_list, _risk_free_rate
-from okama_mcp.tools.frontier import _get_frontier, _random_points
+from okama_mcp.tools.frontier import _frontier_points, _get_frontier, _random_points
 from okama_mcp.tools.macro import _resolve_plot_symbol
 from okama_mcp.tools.finplan import _get_plan
 from okama_mcp.tools.monte_carlo import _prepare_dcf, _prepare_mc
@@ -136,7 +136,7 @@ def plot_efficient_frontier(
     (for clients that don't render MCP images inline, e.g. terminal clients).
     """
     spec, ef = _get_frontier(frontier)
-    points = ef.ef_points
+    points = _frontier_points(ef)
     fig, ax = make_figure(width, height)
     ax.plot(
         points["Risk"].astype(float).values,
@@ -295,7 +295,7 @@ def plot_transition_map(
     if x_axe.lower() not in ("risk", "cagr"):
         raise OkamaMcpError("x_axe must be 'risk' or 'cagr'")
     spec, ef = _get_frontier(frontier)
-    points = ef.ef_points
+    points = _frontier_points(ef)
     x_col = "Risk" if x_axe.lower() == "risk" else "CAGR"
     fig, ax = make_figure(width, height)
     x = points[x_col].astype(float).values

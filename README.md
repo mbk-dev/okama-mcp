@@ -34,7 +34,7 @@ require a compatible Planner companion and a configured local stdio installation
 ## Install
 
 Requires Python ≥ 3.11, okama ≥ 4.1.2 and `okama-planner[reports]>=0.5.2,<0.6.0`.
-[MCP 3.1.0](https://pypi.org/project/okama-mcp/3.1.0/) and
+[MCP 3.2.0](https://pypi.org/project/okama-mcp/3.2.0/) and
 [Planner 0.5.2](https://pypi.org/project/okama-planner/0.5.2/) are available on PyPI.
 
 **Client data modes:** local MCP defaults to anonymous reads.
@@ -302,6 +302,13 @@ Set `mc.random_seed` for reproducible scenarios. Use `include_solutions=true` in
 
 The `mc` argument accepts `distribution_parameters` to override the fitted distribution (e.g. a fixed Student-t `df`); see the MCSpec shape below.
 
+### Household planning
+
+| Tool | Purpose |
+|---|---|
+| `planner_forecast(request, language="en")` | Forecast a household budget, goals and retirement spending. Supply monthly return samples for an offline forecast. |
+| `planner_compare_modes(baseline, variant, language="en")` | Compare a shared portfolio with separate goal portfolios using the same household inputs, return history and simulation settings. |
+
 ### Financial plan (multi-stage)
 
 A plan is an ordered sequence of stages, each with its own portfolio, horizon and
@@ -407,7 +414,8 @@ preserved, and `usage` explains what each namespace supports. Use
 include `namespace` and `supports_asset_returns` (null when unknown).
 
 Search is case-insensitive; exact symbol/ticker/ISIN matches rank first, then
-exact names, prefixes and other matches. Scoped queries match punctuation
+exact names, aliases, prefixes and other matches. Aliases can add catalog hits
+that do not literally match the query. Scoped queries match punctuation
 literally. With `oldest_first=true`, date order takes precedence. Symbol order
 breaks ties. Results are ordered before paging: repeat the same query and filters
 with `offset=next_offset` until `has_more=false`. `count` describes all filtered
@@ -422,6 +430,15 @@ investment-return index: they are different inputs. Asset tools reject a macro
 symbol with the appropriate next call; they never replace it with an index.
 Discover the intended index separately before comparing returns. Unknown upstream
 namespaces have no advertised MCP routes until support is implemented.
+
+For performance comparisons, prefer a total return index. For example,
+`search_assets(query="IMOEX.INDX", limit=1)` identifies a price index excluding
+dividends and points to `search_assets(query="MCFTR.INDX")`; deposit searches
+such as `search_assets(query="вклад", namespace="INDX")` suggest `OKID.INDX`.
+Search by ticker and Russian and English concepts before concluding an index is
+unavailable. Aliases and suggestions do not change inputs. Portfolio and frontier
+calculations using IMOEX or a FIND deposit-rate series return advisory warnings
+with alternatives; the calculation still uses the supplied symbols.
 
 ## Spec shapes
 
