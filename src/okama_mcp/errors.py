@@ -22,7 +22,8 @@ from fastmcp.exceptions import ToolError
 class OkamaMcpError(RuntimeError):
     """Domain error surfaced by okama-mcp tools.
 
-    FastMCP will render this as a tool error to the LLM with the message intact.
+    FastMCP masks this message unless the exception also inherits ToolError.
+    Only expose deliberately authored diagnostics through that interface.
     """
 
 
