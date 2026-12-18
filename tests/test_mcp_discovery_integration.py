@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+import os
 from pathlib import Path
 import socket
 import subprocess
@@ -111,8 +112,15 @@ async def wire_client(transport: str, directory: Path) -> AsyncIterator[Client]:
     """Start only a task-owned local server and always reap it after the probe."""
     command = [sys.executable, "-m", "okama_mcp.transport"]
     if transport == "stdio":
-        async with Client(StdioTransport(command=command[0], args=[*command[1:], "stdio"],
-                          cwd=str(Path.cwd()), log_file=directory / "stdio.log")) as client:
+        # The MCP stdio environment excludes custom variables by default.
+        stdio = StdioTransport(
+            command=command[0],
+            args=[*command[1:], "stdio"],
+            env={"OKAMA_N_JOBS": os.environ["OKAMA_N_JOBS"]},
+            cwd=str(Path.cwd()),
+            log_file=directory / "stdio.log",
+        )
+        async with Client(stdio) as client:
             yield client
         return
     with socket.socket() as probe:
