@@ -75,6 +75,13 @@ class RebalanceSpec(BaseModel):
     )
 
 
+class PortfolioCSVSpec(BaseModel):
+    """Anonymous portfolio rows supplied inline by the caller."""
+
+    model_config = ConfigDict(extra="forbid")
+    csv_text: str = Field(description="UTF-8 CSV up to 64 KiB with symbol,weight header and fractional weights.")
+
+
 class PortfolioSpec(BaseModel):
     """Specification of an investment portfolio passed to okama.Portfolio."""
 

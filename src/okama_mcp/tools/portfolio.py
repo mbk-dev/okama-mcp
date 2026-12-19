@@ -9,6 +9,10 @@ a row, and the constructor is expensive (HTTP + pandas).
 
 from __future__ import annotations
 
+import csv
+import io
+import re
+from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
 
 import okama as ok
@@ -17,8 +21,8 @@ from pydantic import ValidationError
 
 from okama_mcp.cache import SpecCache, make_key
 from okama_mcp.discovery import proxy_warnings, reject_macro_symbols
-from okama_mcp.errors import OkamaMcpError, translates_okama_errors
-from okama_mcp.schemas import HistoryYears, Percentiles, PortfolioSpec
+from okama_mcp.errors import OkamaMcpError, PublicInputError, translates_okama_errors
+from okama_mcp.schemas import HistoryYears, Percentiles, PortfolioCSVSpec, PortfolioSpec
 import pandas as pd
 
 from okama_mcp.serialization import (
@@ -386,8 +390,42 @@ def get_historical_cagr_percentiles(
     return {"percentiles": dataframe_to_json(frame)}
 
 
+def import_portfolio_csv(source: PortfolioCSVSpec) -> PortfolioSpec:
+    """Convert inline anonymous symbol,weight CSV to a portfolio without opening files or looking up tickers."""
+    assets: list[str] = []
+    weights: list[float] = []
+    seen: set[str] = set()
+    try:
+        if len(source.csv_text.encode("utf-8")) > 65536:
+            raise ValueError
+        rows = csv.reader(io.StringIO(source.csv_text.removeprefix("\ufeff"), newline=""), strict=True)
+        if next(rows, None) != ["symbol", "weight"]:
+            raise ValueError
+        for ticker, fraction in rows:
+            ticker = ticker.strip()
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)+", ticker):
+                raise ValueError
+            if "_" in fraction:
+                raise ValueError
+            weight = Decimal(fraction)
+            if ticker.upper() in seen or not weight.is_finite() or not 0 <= weight <= 1:
+                raise ValueError
+            seen.add(ticker.upper())
+            assets.append(ticker)
+            weights.append(float(weight))
+        portfolio = PortfolioSpec(assets=assets, weights=weights)
+    except (csv.Error, ValueError, InvalidOperation):
+        raise PublicInputError(
+            "Supply up to 64 KiB of CSV with header symbol,weight and unique tickers "
+            "such as GLD.US with non-negative fractional weights totaling 1."
+        ) from None
+    reject_macro_symbols(assets)
+    return portfolio
+
+
 def register(mcp: FastMCP) -> None:
     """Register Phase 4 portfolio tools with the FastMCP server."""
+    mcp.tool(import_portfolio_csv, annotations={"readOnlyHint": True})
     mcp.tool(analyze_portfolio, annotations={"readOnlyHint": True})
     mcp.tool(get_portfolio_drawdowns, annotations={"readOnlyHint": True})
     mcp.tool(get_portfolio_var_cvar, annotations={"readOnlyHint": True})

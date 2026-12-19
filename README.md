@@ -316,6 +316,7 @@ Undefined values appear as `null`.
 
 | Tool | Purpose |
 |---|---|
+| `import_portfolio_csv(source)` | Convert anonymous CSV text to a complete `PortfolioSpec` without looking up tickers. |
 | `analyze_portfolio(portfolio, rf_return=0, t_return=0)` | Headline metrics (CAGR, annual mean/risk, **Sharpe, Sortino**) + full `describe()` for a `PortfolioSpec`. |
 | `get_rebalancing_events(portfolio, full?)` | Event dates and counts by trigger (calendar, absolute or relative deviation). |
 | `get_portfolio_weights_history(portfolio, full?)` | Monthly weights, targets and maximum absolute deviations. |
@@ -326,6 +327,21 @@ Undefined values appear as `null`.
 | `get_portfolio_wealth_index(portfolio, full=False)` | Wealth-index series (cumulative growth of 1000). |
 | `get_rolling_cagr(portfolio, window_months=12, real=False)` | Rolling CAGR time series (optionally inflation-adjusted). |
 | `get_cagr_probability(portfolio, years, cagr_target)` | Historical probability of CAGR below a target (e.g. of a loss) over N-year periods. |
+
+For a CSV import, call `import_portfolio_csv` with these JSON arguments in a stdio or HTTP
+client that supports ordinary MCP tools. Paste only anonymous rows. The server accepts
+up to 64 KiB of UTF-8 text with exactly two columns, unique qualified tickers and
+non-negative fractional weights totaling 1.
+
+```json
+{"source":{"csv_text":"symbol,weight\nSPY.US,0.6\nGLD.US,0.4\n"}}
+```
+
+Review the returned defaults (including USD) before passing the result as `portfolio`
+to `analyze_portfolio`. You can also supply `{"assets":["SPY.US","GLD.US"],"weights":[0.6,0.4]}`
+directly. No files, URLs or client records are opened. Native
+[file uploads](https://github.com/modelcontextprotocol/experimental-ext-file-uploads)
+are deferred until a compatible host and server pair is verified.
 
 For composition, component dates, downside risk, risk and return histories, set
 `include_details=true` in `analyze_portfolio`. Choose `return_type="cagr"` or
@@ -615,7 +631,7 @@ src/okama_mcp/
 
 Planner tools require a companion providing `okama_planner.ai`. Local client
 modes additionally require `PlannerClientAccess`. Missing APIs fail closed.
-Configured local stdio exposes 17 client tools and Excel export (94 tools total).
+Configured local stdio exposes 17 client tools and Excel export (95 tools total).
 HTTP has no client or local report tools.
 
 The default `anonymous` mode returns pseudonyms and refuses all persistent client
