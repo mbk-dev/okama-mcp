@@ -196,6 +196,11 @@ not be public, restrict access at the nginx level (allow-list, VPN, or HTTP basi
 
 ## Tool catalog
 
+Tools advertise `readOnlyHint` in the MCP catalog. Charts can write a PNG on the server when
+`save_path` is supplied, so clients see them as write-capable even when returning inline images.
+Planner mutations, access mode changes and report exports are also write-capable. These hints
+do not grant access or replace Planner permission checks.
+
 A multi-stage financial plan (contribute $1,000/month for 20 years into a 70/30
 SPY/AGG portfolio, then withdraw $6,000/month indexed to inflation for 25 years),
 a Monte Carlo retirement forecast (30% gold / 70% real estate, withdrawing $1,000/month

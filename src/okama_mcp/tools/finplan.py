@@ -238,5 +238,5 @@ def finplan_backtest(
 
 def register(mcp: FastMCP) -> None:
     """Register the financial-plan tools with the FastMCP server."""
-    mcp.tool(finplan_forecast)
-    mcp.tool(finplan_backtest)
+    mcp.tool(finplan_forecast, annotations={"readOnlyHint": True})
+    mcp.tool(finplan_backtest, annotations={"readOnlyHint": True})

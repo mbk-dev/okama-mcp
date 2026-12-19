@@ -398,7 +398,7 @@ def get_monte_carlo_survival_distribution(
 
 def register(mcp: FastMCP) -> None:
     """Register Phase 5 Monte Carlo tools with the FastMCP server."""
-    mcp.tool(get_portfolio_irr)
-    mcp.tool(monte_carlo_forecast)
-    mcp.tool(find_the_largest_withdrawals_size)
-    mcp.tool(get_monte_carlo_survival_distribution)
+    mcp.tool(get_portfolio_irr, annotations={"readOnlyHint": True})
+    mcp.tool(monte_carlo_forecast, annotations={"readOnlyHint": True})
+    mcp.tool(find_the_largest_withdrawals_size, annotations={"readOnlyHint": True})
+    mcp.tool(get_monte_carlo_survival_distribution, annotations={"readOnlyHint": True})

@@ -388,13 +388,13 @@ def get_historical_cagr_percentiles(
 
 def register(mcp: FastMCP) -> None:
     """Register Phase 4 portfolio tools with the FastMCP server."""
-    mcp.tool(analyze_portfolio)
-    mcp.tool(get_portfolio_drawdowns)
-    mcp.tool(get_portfolio_var_cvar)
-    mcp.tool(get_portfolio_wealth_index)
-    mcp.tool(get_rolling_cagr)
-    mcp.tool(get_cagr_probability)
-    mcp.tool(get_rebalancing_events)
-    mcp.tool(get_portfolio_weights_history)
-    mcp.tool(get_portfolio_dividends)
-    mcp.tool(get_historical_cagr_percentiles)
+    mcp.tool(analyze_portfolio, annotations={"readOnlyHint": True})
+    mcp.tool(get_portfolio_drawdowns, annotations={"readOnlyHint": True})
+    mcp.tool(get_portfolio_var_cvar, annotations={"readOnlyHint": True})
+    mcp.tool(get_portfolio_wealth_index, annotations={"readOnlyHint": True})
+    mcp.tool(get_rolling_cagr, annotations={"readOnlyHint": True})
+    mcp.tool(get_cagr_probability, annotations={"readOnlyHint": True})
+    mcp.tool(get_rebalancing_events, annotations={"readOnlyHint": True})
+    mcp.tool(get_portfolio_weights_history, annotations={"readOnlyHint": True})
+    mcp.tool(get_portfolio_dividends, annotations={"readOnlyHint": True})
+    mcp.tool(get_historical_cagr_percentiles, annotations={"readOnlyHint": True})

@@ -122,7 +122,7 @@ def get_cagr_distribution(
 
 def register(mcp: FastMCP) -> None:
     """Register MC distribution-diagnostics tools."""
-    mcp.tool(get_distribution_fit)
-    mcp.tool(get_return_moments)
-    mcp.tool(optimize_students_df)
-    mcp.tool(get_cagr_distribution)
+    mcp.tool(get_distribution_fit, annotations={"readOnlyHint": True})
+    mcp.tool(get_return_moments, annotations={"readOnlyHint": True})
+    mcp.tool(optimize_students_df, annotations={"readOnlyHint": True})
+    mcp.tool(get_cagr_distribution, annotations={"readOnlyHint": True})

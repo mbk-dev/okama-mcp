@@ -9,7 +9,7 @@ from string import Formatter
 from fastmcp.exceptions import ToolError
 from fastmcp.server.middleware import Middleware, MiddlewareContext, CallNext
 from fastmcp.tools.base import ToolResult
-from mcp.types import CallToolRequestParams
+from mcp.types import CallToolRequestParams, ToolAnnotations
 from fastmcp.tools.function_tool import FunctionTool
 
 from okama_mcp.client_data_access import PersonalDataAccessRequired
@@ -171,5 +171,11 @@ def present_residency(record: dict[str, Any] | None, language: str) -> dict[str,
 def register_tool(mcp: Any, function: Any, name: str, language: str) -> None:
     """Register an independent tool schema using the public FunctionTool API."""
     tool = SafePlannerTool.from_function(function, name=name, description=function.__doc__)
+    read_only = name in {
+        "planner_forecast", "planner_compare_modes", "client_data_mode_get", "client_get",
+        "client_list", "client_get_tax_residency", "client_load_plan", "client_list_plans",
+        "client_forecast", "client_meeting_list", "client_history",
+    }
+    tool.annotations = ToolAnnotations(read_only_hint=read_only)
     configure_tool(tool, name, language)
     mcp.add_tool(tool)

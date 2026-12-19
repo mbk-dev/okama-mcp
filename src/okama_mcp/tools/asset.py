@@ -63,4 +63,4 @@ def get_asset_history(
 
 def register(mcp: FastMCP) -> None:
     """Register single-asset tools with the FastMCP server."""
-    mcp.tool(get_asset_history)
+    mcp.tool(get_asset_history, annotations={"readOnlyHint": True})

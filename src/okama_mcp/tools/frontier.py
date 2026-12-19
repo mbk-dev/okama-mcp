@@ -289,11 +289,11 @@ def get_diversified_frontier(frontier: FrontierSpec) -> dict[str, Any]:
 
 def register(mcp: FastMCP) -> None:
     """Register Phase 6 frontier tools with the FastMCP server."""
-    mcp.tool(build_efficient_frontier)
-    mcp.tool(get_tangency_portfolio)
-    mcp.tool(get_min_variance_portfolio)
-    mcp.tool(get_most_diversified_portfolio)
-    mcp.tool(get_min_risk_for_return)
-    mcp.tool(get_max_return_portfolio)
-    mcp.tool(get_random_portfolios)
-    mcp.tool(get_diversified_frontier)
+    mcp.tool(build_efficient_frontier, annotations={"readOnlyHint": True})
+    mcp.tool(get_tangency_portfolio, annotations={"readOnlyHint": True})
+    mcp.tool(get_min_variance_portfolio, annotations={"readOnlyHint": True})
+    mcp.tool(get_most_diversified_portfolio, annotations={"readOnlyHint": True})
+    mcp.tool(get_min_risk_for_return, annotations={"readOnlyHint": True})
+    mcp.tool(get_max_return_portfolio, annotations={"readOnlyHint": True})
+    mcp.tool(get_random_portfolios, annotations={"readOnlyHint": True})
+    mcp.tool(get_diversified_frontier, annotations={"readOnlyHint": True})
