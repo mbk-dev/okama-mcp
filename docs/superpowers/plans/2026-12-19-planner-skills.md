@@ -47,7 +47,7 @@ support, mode changes across connections and invalid signatures after a restart.
 
 ### Task 5: Installed package (#55)
 
-- [ ] Exercise the installed wheel with tests/release and synthetic fixtures in examples/planner.
-- [ ] Verify counts of 5/6/6/7, restart, access and signature boundaries.
-- [ ] Record versions, route outcomes and limitations in docs/planner.md.
-- [ ] Run uv run pytest -q and uv run ruff check . and verify the wheel smoke test before delivery.
+- [x] Exercise the installed wheel with tests/release and synthetic fixtures in examples/planner.
+- [x] Verify counts of 5/6/6/7, restart, access and signature boundaries.
+- [x] Record versions, route outcomes and limitations in docs/planner.md.
+- [x] Run uv run pytest -q and uv run ruff check . and verify the wheel smoke test before delivery.
