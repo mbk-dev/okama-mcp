@@ -15,6 +15,7 @@ from typing import Any
 import okama as ok
 import pandas as pd
 from fastmcp import FastMCP
+from fastmcp.apps import AppConfig
 from fastmcp.exceptions import ToolError
 from okama.frontier.errors import FrontierSolverError, InsufficientFrontierHistoryError
 from pydantic import ValidationError
@@ -289,7 +290,7 @@ def get_diversified_frontier(frontier: FrontierSpec) -> dict[str, Any]:
 
 def register(mcp: FastMCP) -> None:
     """Register Phase 6 frontier tools with the FastMCP server."""
-    mcp.tool(build_efficient_frontier, annotations={"readOnlyHint": True})
+    mcp.tool(build_efficient_frontier, app=AppConfig(resource_uri="ui://okama/charts.html"), annotations={"readOnlyHint": True})
     mcp.tool(get_tangency_portfolio, annotations={"readOnlyHint": True})
     mcp.tool(get_min_variance_portfolio, annotations={"readOnlyHint": True})
     mcp.tool(get_most_diversified_portfolio, annotations={"readOnlyHint": True})

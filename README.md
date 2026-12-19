@@ -237,6 +237,21 @@ fund launched in 2020 can support a 2008 backtest. Expect a distinction between 
 and a proxy simulation. The client controls activation. The server ships only these three guides.
 They require no checkout scripts, client database or separate installer. Personal intake remains retired.
 
+## Interactive charts
+
+Clients with MCP Apps can display three interactive views in the style of [okama.io](https://okama.io/).
+
+| Tool | In the chart |
+|---|---|
+| `build_efficient_frontier` | Select a point with the mouse, keyboard or list to inspect risk, return and weights. |
+| `monte_carlo_forecast` | Inspect the percentile band and change capital, horizon or supported cash flows. |
+| `finplan_forecast` | Edit stage lengths and historical data windows, then compare stage balances. |
+
+Select **Recalculate** to send the complete edited inputs to the same tool. Use a fixed
+random seed for comparisons. Hosts without tool calls from views get a read-only forecast.
+Ordinary JSON and the three corresponding `plot_*` PNG tools remain available.
+See [client checks and limitations](docs/research/mcp-apps.md).
+
 ## Tool catalog
 
 Tools advertise `readOnlyHint` in the MCP catalog. Charts can write a PNG on the server when

@@ -58,6 +58,11 @@ def create_server(language: str = "en") -> FastMCP:
     )
 
     register_all(server, language=language)
+    @server.resource("ui://okama/charts.html")
+    def charts() -> str:
+        """Interactive portfolio frontier and forecast charts."""
+        return Path(__file__).with_name("charts.html").read_text(encoding="utf-8")
+
     root = Path(__file__).with_name("workflows")
     skills = [Skill.from_files({"SKILL.md": (root / name / "SKILL.md").read_bytes()}) for name in _WORKFLOWS]
     server.add_provider(SkillCatalogProvider(skills))

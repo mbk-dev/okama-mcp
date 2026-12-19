@@ -23,6 +23,7 @@ from typing import Any
 
 import okama as ok
 from fastmcp import FastMCP
+from fastmcp.apps import AppConfig
 from pydantic import ValidationError
 
 from okama_mcp.cache import SpecCache, make_key
@@ -238,5 +239,5 @@ def finplan_backtest(
 
 def register(mcp: FastMCP) -> None:
     """Register the financial-plan tools with the FastMCP server."""
-    mcp.tool(finplan_forecast, annotations={"readOnlyHint": True})
+    mcp.tool(finplan_forecast, app=AppConfig(resource_uri="ui://okama/charts.html"), annotations={"readOnlyHint": True})
     mcp.tool(finplan_backtest, annotations={"readOnlyHint": True})
