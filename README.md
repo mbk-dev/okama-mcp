@@ -231,6 +231,7 @@ Clients with resource support can read the same Markdown directly with `resource
 | `skill://finding-financial-assets/SKILL.md` | Find symbols and distinguish return indices from rate levels. |
 | `skill://stress-testing-portfolios/SKILL.md` | Check observation coverage, stale prices and proxy tracking. |
 | `skill://financial-planning/SKILL.md` | Model household budgets, debts and goals with `planner_forecast`. |
+| `skill://scenario-comparison/SKILL.md` | Compare household assumptions or isolate portfolio modes with matched inputs. |
 | `skill://retirement-planning/SKILL.md` | Choose forecast stages, withdrawal units and terminal goals. |
 
 For example, ask a compatible client to use `stress-testing-portfolios` to assess whether a

@@ -21,6 +21,7 @@ from fastmcp.skills.extension import SkillsExtension  # noqa: E402
 from fastmcp.skills.provider import SkillCatalogProvider  # noqa: E402
 
 _WORKFLOWS = {
+    "scenario-comparison": {"planner_forecast"},
     "financial-planning": {"planner_forecast"},
     "finding-financial-assets": {"search_assets"},
     "stress-testing-portfolios": {"get_portfolio_drawdowns"},
