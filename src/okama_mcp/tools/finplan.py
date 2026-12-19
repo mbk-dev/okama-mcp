@@ -129,7 +129,7 @@ def finplan_forecast(
     plan: FinPlanSpec,
     success_threshold: float = 0.0,
 ) -> dict[str, Any]:
-    """Monte Carlo forecast of a multi-stage financial plan.
+    """Monte Carlo forecast of a multi-stage financial plan. Use this multi-stage forecast when cash-flow regimes change.
 
     A plan is a sequence of stages, each with its own portfolio, horizon and
     cash-flow regime. Scenarios are chained: the balance a scenario ends a stage
@@ -238,5 +238,5 @@ def finplan_backtest(
 
 def register(mcp: FastMCP) -> None:
     """Register the financial-plan tools with the FastMCP server."""
-    mcp.tool(finplan_forecast)
-    mcp.tool(finplan_backtest)
+    mcp.tool(finplan_forecast, annotations={"readOnlyHint": True})
+    mcp.tool(finplan_backtest, annotations={"readOnlyHint": True})

@@ -108,7 +108,7 @@ async def test_typed_finplan_mc_and_optional_portfolios_live() -> None:
 
 
 @asynccontextmanager
-async def wire_client(transport: str, directory: Path) -> AsyncIterator[Client]:
+async def wire_client(transport: str, directory: Path, mode: str = "auto") -> AsyncIterator[Client]:
     """Start only a task-owned local server and always reap it after the probe."""
     command = [sys.executable, "-m", "okama_mcp.transport"]
     if transport == "stdio":
@@ -120,7 +120,7 @@ async def wire_client(transport: str, directory: Path) -> AsyncIterator[Client]:
             cwd=str(Path.cwd()),
             log_file=directory / "stdio.log",
         )
-        async with Client(stdio) as client:
+        async with Client(stdio, mode=mode) as client:
             yield client
         return
     with socket.socket() as probe:
@@ -139,7 +139,7 @@ async def wire_client(transport: str, directory: Path) -> AsyncIterator[Client]:
                     await asyncio.sleep(0.1)
             else:
                 pytest.fail("HTTP startup exceeded 20 seconds")
-            async with Client(f"http://127.0.0.1:{port}/mcp") as client:
+            async with Client(f"http://127.0.0.1:{port}/mcp", mode=mode) as client:
                 yield client
         finally:
             process.terminate()
@@ -165,3 +165,62 @@ async def test_real_wire_contracts_and_successful_calls(transport: str, tmp_path
         assert any(block.type == "image" and block.mime_type == "image/png" for block in chart.content)
         invalid = await client.call_tool_mcp("get_asset_info", {"symbol": "USD.INFL"})
         assert invalid.is_error and "get_inflation" in invalid.content[0].text
+
+
+@pytest.mark.parametrize("transport", ["stdio", "http"])
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+async def test_wire_catalog_compatibility(transport: str, mode: str, tmp_path: Path) -> None:
+    """Check the standard client and handshake fallback without fetching market data."""
+    async with wire_client(transport, tmp_path, mode) as client:
+        if mode == "auto":
+            assert client.protocol_version >= "2026-07-28"
+            page = await client.list_tools_mcp()
+            assert page.ttl_ms >= 0 and page.cache_scope in {"private", "public"}
+        else:
+            assert client.protocol_version == "2025-11-25"
+        tools = await client.list_tools()
+        names = [tool.name for tool in tools]
+        async with Client(create_server()) as reference:
+            expected = await reference.list_tools()
+        assert [(t.name, t.input_schema) for t in tools] == [(t.name, t.input_schema) for t in expected]
+        assert names == [tool.name for tool in await client.list_tools()]
+        assert {"search_assets", "get_central_bank_rate", "monte_carlo_forecast", "finplan_forecast"} <= set(names)
+        assert not any(name.startswith("client_") or name == "planner_export_report" for name in names)
+        for tool in tools:
+            assert tool.annotations is not None, tool.name
+            assert tool.annotations.read_only_hint is ("save_path" not in tool.input_schema["properties"]), tool.name
+
+
+async def test_literal_tool_discovery_matches_full_catalog() -> None:
+    """Replay the MCPFS literal substring search against an eager FastMCP catalog."""
+    async with Client(create_server()) as client:
+        tools = await client.list_tools()
+    cases = {
+        "search assets": "search_assets",
+        "central bank rate": "get_central_bank_rate",
+        "single-stage forecast": "monte_carlo_forecast",
+        "multi-stage forecast": "finplan_forecast",
+        "monte carlo forecast for a portfolio": "monte_carlo_forecast",
+        "monte carlo forecast of a multi-stage financial plan": "finplan_forecast",
+    }
+    for phrase, expected in cases.items():
+        candidates = [tool.name for tool in tools if phrase in f"{tool.name} {tool.description}".lower()]
+        assert candidates == [expected], phrase
+
+
+async def test_planner_options_are_local_only(tmp_path: Path) -> None:
+    from okama_planner.storage import PlannerStore
+
+    database = tmp_path / "synthetic.sqlite3"
+    with PlannerStore.initialize(database):
+        pass
+    command = [sys.executable, "-m", "okama_mcp.transport"]
+    options = ["--client-db", str(database), "--reports-dir", str(tmp_path)]
+    for flag, value in zip(options[::2], options[1::2], strict=True):
+        result = subprocess.run([*command, "http", flag, value], capture_output=True, text=True, timeout=15)
+        assert result.returncode == 2 and flag in result.stderr
+    async with Client(StdioTransport(command=command[0], args=[*command[1:], "stdio", *options])) as client:
+        catalog = {tool.name: tool for tool in await client.list_tools()}
+        assert catalog["client_get"].annotations.read_only_hint is True
+        for name in ("client_data_mode_set", "client_delete", "planner_export_report"):
+            assert catalog[name].annotations.read_only_hint is False

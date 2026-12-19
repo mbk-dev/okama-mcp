@@ -162,9 +162,9 @@ def get_monte_carlo_cash_flow(
 
 def register(mcp: FastMCP) -> None:
     """Register DCF tools."""
-    mcp.tool(get_dcf_wealth_index)
-    mcp.tool(get_dcf_cash_flow_ts)
-    mcp.tool(get_dcf_wealth_with_assets)
-    mcp.tool(get_survival_period)
-    mcp.tool(get_initial_investment_values)
-    mcp.tool(get_monte_carlo_cash_flow)
+    mcp.tool(get_dcf_wealth_index, annotations={"readOnlyHint": True})
+    mcp.tool(get_dcf_cash_flow_ts, annotations={"readOnlyHint": True})
+    mcp.tool(get_dcf_wealth_with_assets, annotations={"readOnlyHint": True})
+    mcp.tool(get_survival_period, annotations={"readOnlyHint": True})
+    mcp.tool(get_initial_investment_values, annotations={"readOnlyHint": True})
+    mcp.tool(get_monte_carlo_cash_flow, annotations={"readOnlyHint": True})

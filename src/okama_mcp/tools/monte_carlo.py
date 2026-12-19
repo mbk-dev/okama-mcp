@@ -270,7 +270,7 @@ def monte_carlo_forecast(
     scenario_count: ScenarioCount = 0,
     threshold: SurvivalThreshold = 0.0,
 ) -> dict[str, Any]:
-    """Forward-looking Monte Carlo forecast for a portfolio with cash flows.
+    """Monte Carlo forecast for a portfolio with cash flows. Use this single-stage forecast for one cash-flow regime.
 
     Set discounting to pv for present values. threshold is a fraction of initial capital.
     scenario_count includes the first N wealth paths and IRRs. Set mc.random_seed for reproducibility.
@@ -398,7 +398,7 @@ def get_monte_carlo_survival_distribution(
 
 def register(mcp: FastMCP) -> None:
     """Register Phase 5 Monte Carlo tools with the FastMCP server."""
-    mcp.tool(get_portfolio_irr)
-    mcp.tool(monte_carlo_forecast)
-    mcp.tool(find_the_largest_withdrawals_size)
-    mcp.tool(get_monte_carlo_survival_distribution)
+    mcp.tool(get_portfolio_irr, annotations={"readOnlyHint": True})
+    mcp.tool(monte_carlo_forecast, annotations={"readOnlyHint": True})
+    mcp.tool(find_the_largest_withdrawals_size, annotations={"readOnlyHint": True})
+    mcp.tool(get_monte_carlo_survival_distribution, annotations={"readOnlyHint": True})

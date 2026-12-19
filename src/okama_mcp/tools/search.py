@@ -145,7 +145,7 @@ def search_assets(
     limit: Annotated[int, Field(ge=1, le=MAX_RESULTS)] = MAX_RESULTS,
     offset: Annotated[int, Field(ge=0)] = 0,
 ) -> dict[str, Any]:
-    """Search for okama tickers by name, local name, ticker, or ISIN.
+    """Search assets and macro series by name, local name, ticker, or ISIN.
 
     Parameters
     ----------
@@ -326,6 +326,6 @@ def get_asset_info(symbol: str) -> dict[str, Any]:
 
 def register(mcp: FastMCP) -> None:
     """Register Phase 2 tools with the given FastMCP server."""
-    mcp.tool(search_assets)
-    mcp.tool(list_namespaces)
-    mcp.tool(get_asset_info)
+    mcp.tool(search_assets, annotations={"readOnlyHint": True})
+    mcp.tool(list_namespaces, annotations={"readOnlyHint": True})
+    mcp.tool(get_asset_info, annotations={"readOnlyHint": True})

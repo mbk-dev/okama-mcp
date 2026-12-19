@@ -166,7 +166,7 @@ def get_central_bank_rate(
     full: bool = False,
     years: HistoryYears | None = None,
 ) -> dict[str, Any]:
-    """Return a historical central-bank / money-market rate.
+    """Return a historical central bank rate or money-market rate.
 
     Parameters
     ----------
@@ -242,6 +242,6 @@ def get_indicator(
 
 def register(mcp: FastMCP) -> None:
     """Register Phase 7 macro tools with the FastMCP server."""
-    mcp.tool(get_inflation)
-    mcp.tool(get_central_bank_rate)
-    mcp.tool(get_indicator)
+    mcp.tool(get_inflation, annotations={"readOnlyHint": True})
+    mcp.tool(get_central_bank_rate, annotations={"readOnlyHint": True})
+    mcp.tool(get_indicator, annotations={"readOnlyHint": True})

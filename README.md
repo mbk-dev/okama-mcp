@@ -175,6 +175,33 @@ args = ["okama-mcp", "stdio"]
 The Codex CLI, desktop app, and IDE extension share this configuration — set it up
 once and it works in all three.
 
+### MCPFS on Linux
+
+[OpenAI MCPFS](https://github.com/openai/mcpfs) is an experimental client. Use a trusted server
+and a private directory. A read-only mount still permits tool calls with side effects.
+After building `mcpfs-fusefs` and putting it on PATH, run from a synced checkout in Bash:
+
+```bash
+mkdir -p tmp
+mount_dir=$(mktemp -d "$PWD/tmp/okama.XXXXXX")
+mcpfs-fusefs mount stdio:// "$mount_dir" -- "$PWD/.venv/bin/okama-mcp" stdio &
+driver=$!
+```
+
+Once the tools appear, run these commands in the same shell:
+
+```bash
+"$mount_dir/search" --tools "search assets"
+"$mount_dir/tools/analyze_portfolio" --help
+"$mount_dir/tools/analyze_portfolio" '{"portfolio":{"assets":["SPY.US","GLD.US"],"weights":[0.6,0.4],"ccy":"USD","inflation":false}}'
+fusermount3 -u -- "$mount_dir"
+wait "$driver"
+rmdir "$mount_dir"
+```
+
+See [transport and MCPFS validation](docs/research/mcp-client-compatibility.md) for timeouts,
+nested inputs and decoding returned PNGs.
+
 ### Self-hosting (streamable HTTP)
 
 Run okama-mcp on your own server and share it across your MCP clients:
@@ -194,7 +221,28 @@ setup put nginx + TLS in front; ready-made examples live in `deploy/`:
 The server is open by design — free to run, no registration. If your instance must
 not be public, restrict access at the nginx level (allow-list, VPN, or HTTP basic auth).
 
+## Financial workflows
+
+Compatible clients can discover three optional workflows through Skills over MCP.
+Clients with resource support can read the same Markdown directly with `resources/read`.
+
+| Resource | Use |
+| --- | --- |
+| `skill://finding-financial-assets/SKILL.md` | Find symbols and distinguish return indices from rate levels. |
+| `skill://stress-testing-portfolios/SKILL.md` | Check observation coverage, stale prices and proxy tracking. |
+| `skill://retirement-planning/SKILL.md` | Choose forecast stages, withdrawal units and terminal goals. |
+
+For example, ask a compatible client to use `stress-testing-portfolios` to assess whether a
+fund launched in 2020 can support a 2008 backtest. Expect a distinction between actual observations
+and a proxy simulation. The client controls activation. The server ships only these three guides.
+They require no checkout scripts, client database or separate installer. Personal intake remains retired.
+
 ## Tool catalog
+
+Tools advertise `readOnlyHint` in the MCP catalog. Charts can write a PNG on the server when
+`save_path` is supplied, so clients see them as write-capable even when returning inline images.
+Planner mutations, access mode changes and report exports are also write-capable. These hints
+do not grant access or replace Planner permission checks.
 
 A multi-stage financial plan (contribute $1,000/month for 20 years into a 70/30
 SPY/AGG portfolio, then withdraw $6,000/month indexed to inflation for 25 years),

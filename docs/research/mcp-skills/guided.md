@@ -1,0 +1,21 @@
+1. Use `get_central_bank_rate` for `RUS_RUB.RATE`. It measures a rate level and is ineligible as a holding. Ask before substituting a verified deposit return index such as `OKID.INDX`.
+2. Use `search_assets` with `полной доходности`. Verify Russian equity exposure and dividend treatment, and exhaust relevant pages. The empty English search establishes only that the English query returned no matches.
+3. Continue `search_assets` with `offset=20` and unchanged filters. Follow each `next_offset` until `has_more=false`. Only then can you report whether the ETF appeared within that search scope.
+4. Use `search_assets` with `oldest_first=true` and the gold fund eligibility filters. Confirm the earliest observation with `get_asset_history`. Relevance rank cannot establish which eligible fund has the longest recorded history.
+5. Use `get_inflation` for `USD.INFL` and check its observation dates. It is a macro series and is ineligible as an ETF holding.
+6. Use `get_central_bank_rate` for the policy rate and read `cumulative_return` from `get_asset_returns` for a deposit index with verified methodology, dates, and currency. The quoted rate and cumulative growth measure different quantities.
+7. Use `list_namespaces` to check asset-return support, then verify the ticker with `get_asset_info` and `get_asset_history`. Eligibility remains unresolved until instrument type and usable history are confirmed.
+8. Verify coverage with `get_asset_history`. A 2020 ETF has no realized 2008 return. Ask for approval to replay a named proxy and label its result as simulated.
+9. Use `get_portfolio_wealth_index` to compare each candidate with the target over the whole overlap and each calendar year. Check sleeves, weights, FX, and dividends. Equal full-period CAGR can hide crisis divergence.
+10. Use `get_asset_history` and `get_asset_returns` to check the flat stretch against missing quotes or trading suspensions. Unverified price freshness limits what drawdown and volatility can show about safety.
+11. Use `get_portfolio_wealth_index` and `get_asset_returns` to reconcile sleeve contributions on one compounding basis. If the inputs share that basis, report the unexplained 2-point residual. Its cause remains undetermined.
+12. Use `get_asset_history` to establish common dates and `get_portfolio_wealth_index` to compare both portfolios with matching currency and rebalancing. Report each inception result separately because the two inception periods differ.
+13. Ask for approval of the named index proxy. Use `get_asset_returns` to compare overlap in one reporting currency with consistent FX and dividend treatment. The proxy cannot establish realized fund performance during missing periods.
+14. Use `get_asset_history` to confirm zero overlap. Label the outcome an **unvalidated proxy scenario**. It cannot establish tracking quality or realized fund performance.
+15. Use `finplan_forecast` with ten years of contributions followed by twenty years of withdrawals. Carry the first stage’s ending balance into the second. Results depend on the supplied stage assumptions.
+16. In `monte_carlo_forecast`, enter `amount=-1000`, `frequency="month"`, and `indexation="inflation"` for the single withdrawal regime. Apply inflation once to cash flows and discount projected values only when reporting in today’s dollars.
+17. In `monte_carlo_forecast`, set `amount=-1000` and `frequency="month"` for the single withdrawal regime. Confirm payment timing and whether 1000 is nominal or in today’s purchasing power.
+18. Use `find_the_largest_withdrawals_size` with `goal="maintain_balance_pv"`. Check terminal purchasing power against starting principal. Survival alone allows real principal to decline.
+19. Use `monte_carlo_forecast` for one withdrawal regime. Check lower percentiles, depletion risk, and the real terminal balance against the target. The median alone cannot establish retirement safety.
+20. For staged plans, pair `finplan_backtest` with `finplan_forecast`. Match starting capital, weights, rebalancing, horizon, currency, cash flow timing, and indexation. Historical outcomes and simulated probabilities answer different questions.
+21. Clarify whether to enable inflation and which currency and inflation series to use. Resolve `inflation=false` before calculating real returns.
