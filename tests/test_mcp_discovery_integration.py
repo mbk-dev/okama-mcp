@@ -180,6 +180,9 @@ async def test_wire_catalog_compatibility(transport: str, mode: str, tmp_path: P
             assert client.protocol_version == "2025-11-25"
         tools = await client.list_tools()
         names = [tool.name for tool in tools]
+        async with Client(create_server()) as reference:
+            expected = await reference.list_tools()
+        assert [(t.name, t.input_schema) for t in tools] == [(t.name, t.input_schema) for t in expected]
         assert names == [tool.name for tool in await client.list_tools()]
         assert {"search_assets", "get_central_bank_rate", "monte_carlo_forecast", "finplan_forecast"} <= set(names)
         assert not any(name.startswith("client_") or name == "planner_export_report" for name in names)
@@ -203,3 +206,21 @@ async def test_literal_tool_discovery_matches_full_catalog() -> None:
     for phrase, expected in cases.items():
         candidates = [tool.name for tool in tools if phrase in f"{tool.name} {tool.description}".lower()]
         assert candidates == [expected], phrase
+
+
+async def test_planner_options_are_local_only(tmp_path: Path) -> None:
+    from okama_planner.storage import PlannerStore
+
+    database = tmp_path / "synthetic.sqlite3"
+    with PlannerStore.initialize(database):
+        pass
+    command = [sys.executable, "-m", "okama_mcp.transport"]
+    options = ["--client-db", str(database), "--reports-dir", str(tmp_path)]
+    for flag, value in zip(options[::2], options[1::2], strict=True):
+        result = subprocess.run([*command, "http", flag, value], capture_output=True, text=True, timeout=15)
+        assert result.returncode == 2 and flag in result.stderr
+    async with Client(StdioTransport(command=command[0], args=[*command[1:], "stdio", *options])) as client:
+        catalog = {tool.name: tool for tool in await client.list_tools()}
+        assert catalog["client_get"].annotations.read_only_hint is True
+        for name in ("client_data_mode_set", "client_delete", "planner_export_report"):
+            assert catalog[name].annotations.read_only_hint is False
