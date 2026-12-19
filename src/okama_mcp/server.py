@@ -20,7 +20,28 @@ from fastmcp.skills import Skill  # noqa: E402
 from fastmcp.skills.extension import SkillsExtension  # noqa: E402
 from fastmcp.skills.provider import SkillCatalogProvider  # noqa: E402
 
-_WORKFLOWS = ("finding-financial-assets", "stress-testing-portfolios", "retirement-planning")
+_WORKFLOWS = {
+    "finding-financial-assets": {"search_assets"},
+    "stress-testing-portfolios": {"get_portfolio_drawdowns"},
+    "retirement-planning": {"monte_carlo_forecast", "finplan_forecast"},
+}
+
+
+class WorkflowCatalog(SkillCatalogProvider):
+    """Resolve the same allowlist for discovery and reads after local registration."""
+
+    def __init__(self, server: FastMCP) -> None:
+        super().__init__()
+        self.server = server
+        root = Path(__file__).with_name("workflows")
+        self.guides = {
+            name: Skill.from_files({"SKILL.md": (root / name / "SKILL.md").read_bytes()})
+            for name in _WORKFLOWS
+        }
+
+    async def load_skills(self) -> dict[str, Skill]:
+        tools = {tool.name for tool in await self.server.list_tools()}
+        return {name: self.guides[name] for name, required in _WORKFLOWS.items() if required <= tools}
 
 
 class StaticSkillsExtension(SkillsExtension):
@@ -63,9 +84,7 @@ def create_server(language: str = "en") -> FastMCP:
         """Interactive portfolio frontier and forecast charts."""
         return Path(__file__).with_name("charts.html").read_text(encoding="utf-8")
 
-    root = Path(__file__).with_name("workflows")
-    skills = [Skill.from_files({"SKILL.md": (root / name / "SKILL.md").read_bytes()}) for name in _WORKFLOWS]
-    server.add_provider(SkillCatalogProvider(skills))
+    server.add_provider(WorkflowCatalog(server))
     server.add_extension(StaticSkillsExtension())
     return server
 

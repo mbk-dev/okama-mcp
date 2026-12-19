@@ -1,7 +1,11 @@
 """Verify skill manifests and the resource-only fallback through MCP."""
 import hashlib
+from pathlib import Path
 
-from fastmcp import Client
+import pytest
+from fastmcp import Client, FastMCP
+from mcp.shared.exceptions import MCPError
+
 from fastmcp.skills import SkillsClientExtension
 
 from okama_mcp.server import create_server
@@ -37,3 +41,58 @@ async def test_skills_can_be_read_without_extension() -> None:
         assert {uri for uri in resources if uri.startswith("skill://")} == {
             f"skill://{name}/{filename}" for name in NAMES for filename in ("SKILL.md", "_manifest")
         }
+
+
+@pytest.mark.parametrize(("transport", "database", "reports"), [
+    ("http", False, False), ("stdio", False, False), ("stdio", True, False),
+    ("stdio", False, True), ("stdio", True, True),
+])
+async def test_transport_catalog(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, transport: str, database: bool, reports: bool,
+) -> None:
+    from okama_planner.storage import PlannerStore
+
+    from okama_mcp import server
+    from okama_mcp.transport import main
+
+    # Use existing packaged files as stand-ins until the local guides ship.
+    monkeypatch.setattr(server, "_WORKFLOWS", {
+        "retirement-planning": {"planner_forecast"},
+        "finding-financial-assets": {"client_data_mode_get"},
+        "stress-testing-portfolios": {"planner_export_report"},
+    })
+    expected = {"retirement-planning"}
+    args = [transport]
+    if database:
+        path = tmp_path / "synthetic.sqlite3"
+        with PlannerStore.initialize(path):
+            pass
+        args.extend(["--client-db", str(path)])
+        expected.add("finding-financial-assets")
+    if reports:
+        args.extend(["--reports-dir", str(tmp_path)])
+        expected.add("stress-testing-portfolios")
+
+    started = []
+    monkeypatch.setattr(FastMCP, "run", lambda self, **kwargs: started.append(self))
+    assert main(args) == 0
+    instance, = started
+    async with Client(instance, extensions=[SkillsClientExtension()]) as client:
+        entries = await client.list_skills()
+        assert {entry.frontmatter.name for entry in entries} == expected
+        for entry in entries:
+            assert (await client.get_skill_mcp(entry.uri)).skill == entry
+        for name in NAMES - expected:
+            with pytest.raises(MCPError):
+                await client.get_skill_mcp(f"skill://{name}/SKILL.md")
+    async with Client(instance, mode="legacy") as client:
+        resources = {str(item.uri) for item in await client.list_resources()}
+        for name in NAMES:
+            for filename in ("SKILL.md", "_manifest"):
+                uri = f"skill://{name}/{filename}"
+                assert (uri in resources) == (name in expected)
+                if name in expected:
+                    assert (await client.read_resource(uri))[0].text
+                else:
+                    with pytest.raises(MCPError):
+                        await client.read_resource(uri)
