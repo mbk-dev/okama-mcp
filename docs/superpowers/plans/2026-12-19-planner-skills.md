@@ -41,9 +41,9 @@ support, mode changes across connections and invalid signatures after a restart.
 
 ### Task 4: Local guides (#54)
 
-- [ ] Replace fixture requirements with client-management and financial-reporting in the matrix.
-- [ ] Add the guides for client_data_mode_get and planner_export_report independently.
-- [ ] Verify anonymous denials, revision conflicts and signed pairs with synthetic examples and commit.
+- [x] Replace fixture requirements with client-management and financial-reporting in the matrix.
+- [x] Add the guides for client_data_mode_get and planner_export_report independently.
+- [x] Verify anonymous denials, revision conflicts and signed pairs with synthetic examples and commit.
 
 ### Task 5: Installed package (#55)
 

@@ -53,26 +53,20 @@ async def test_transport_catalog(
 ) -> None:
     from okama_planner.storage import PlannerStore
 
-    from okama_mcp import server
     from okama_mcp.transport import main
 
-    # Use existing packaged files as stand-ins until the local guides ship.
-    monkeypatch.setattr(server, "_WORKFLOWS", {
-        "retirement-planning": {"planner_forecast"},
-        "finding-financial-assets": {"client_data_mode_get"},
-        "stress-testing-portfolios": {"planner_export_report"},
-    })
-    expected = {"retirement-planning"}
+    available = NAMES | {"client-management", "financial-reporting"}
+    expected = NAMES.copy()
     args = [transport]
     if database:
         path = tmp_path / "synthetic.sqlite3"
         with PlannerStore.initialize(path):
             pass
         args.extend(["--client-db", str(path)])
-        expected.add("finding-financial-assets")
+        expected.add("client-management")
     if reports:
         args.extend(["--reports-dir", str(tmp_path)])
-        expected.add("stress-testing-portfolios")
+        expected.add("financial-reporting")
 
     started = []
     monkeypatch.setattr(FastMCP, "run", lambda self, **kwargs: started.append(self))
@@ -83,12 +77,15 @@ async def test_transport_catalog(
         assert {entry.frontmatter.name for entry in entries} == expected
         for entry in entries:
             assert (await client.get_skill_mcp(entry.uri)).skill == entry
-        for name in CORE - expected:
+        for name in available - expected:
             with pytest.raises(MCPError):
                 await client.get_skill_mcp(f"skill://{name}/SKILL.md")
+            for filename in ("SKILL.md", "_manifest"):
+                with pytest.raises(MCPError):
+                    await client.read_resource(f"skill://{name}/{filename}")
     async with Client(instance, mode="legacy") as client:
         resources = {str(item.uri) for item in await client.list_resources()}
-        for name in CORE:
+        for name in available:
             for filename in ("SKILL.md", "_manifest"):
                 uri = f"skill://{name}/{filename}"
                 assert (uri in resources) == (name in expected)

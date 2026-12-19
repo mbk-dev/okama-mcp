@@ -21,6 +21,8 @@ from fastmcp.skills.extension import SkillsExtension  # noqa: E402
 from fastmcp.skills.provider import SkillCatalogProvider  # noqa: E402
 
 _WORKFLOWS = {
+    "financial-reporting": {"planner_export_report"},
+    "client-management": {"client_data_mode_get", "client_data_mode_set", "client_get", "client_list"},
     "scenario-comparison": {"planner_forecast"},
     "financial-planning": {"planner_forecast"},
     "finding-financial-assets": {"search_assets"},

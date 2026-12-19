@@ -232,12 +232,14 @@ Clients with resource support can read the same Markdown directly with `resource
 | `skill://stress-testing-portfolios/SKILL.md` | Check observation coverage, stale prices and proxy tracking. |
 | `skill://financial-planning/SKILL.md` | Model household budgets, debts and goals with `planner_forecast`. |
 | `skill://scenario-comparison/SKILL.md` | Compare household assumptions or isolate portfolio modes with matched inputs. |
+| `skill://client-management/SKILL.md` | Work with a configured local client database over stdio. |
+| `skill://financial-reporting/SKILL.md` | Export anonymous Excel reports over stdio with a reports directory. |
 | `skill://retirement-planning/SKILL.md` | Choose forecast stages, withdrawal units and terminal goals. |
 
 For example, ask a compatible client to use `stress-testing-portfolios` to assess whether a
 fund launched in 2020 can support a 2008 backtest. Expect a distinction between actual observations
 and a proxy simulation. The client controls activation. Both access paths use the same tool requirements.
-They require no checkout scripts, client database or separate installer. Personal intake remains retired.
+The two local guides are independent. Neither requires a separate installer. Personal intake remains retired.
 
 ## Interactive charts
 
