@@ -129,7 +129,7 @@ def finplan_forecast(
     plan: FinPlanSpec,
     success_threshold: float = 0.0,
 ) -> dict[str, Any]:
-    """Monte Carlo forecast of a multi-stage financial plan.
+    """Monte Carlo forecast of a multi-stage financial plan. Use this multi-stage forecast when cash-flow regimes change.
 
     A plan is a sequence of stages, each with its own portfolio, horizon and
     cash-flow regime. Scenarios are chained: the balance a scenario ends a stage

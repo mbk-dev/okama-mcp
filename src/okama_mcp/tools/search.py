@@ -145,7 +145,7 @@ def search_assets(
     limit: Annotated[int, Field(ge=1, le=MAX_RESULTS)] = MAX_RESULTS,
     offset: Annotated[int, Field(ge=0)] = 0,
 ) -> dict[str, Any]:
-    """Search for okama tickers by name, local name, ticker, or ISIN.
+    """Search assets and macro series by name, local name, ticker, or ISIN.
 
     Parameters
     ----------

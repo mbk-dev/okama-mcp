@@ -166,7 +166,7 @@ def get_central_bank_rate(
     full: bool = False,
     years: HistoryYears | None = None,
 ) -> dict[str, Any]:
-    """Return a historical central-bank / money-market rate.
+    """Return a historical central bank rate or money-market rate.
 
     Parameters
     ----------

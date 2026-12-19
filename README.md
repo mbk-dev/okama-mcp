@@ -175,6 +175,33 @@ args = ["okama-mcp", "stdio"]
 The Codex CLI, desktop app, and IDE extension share this configuration — set it up
 once and it works in all three.
 
+### MCPFS on Linux
+
+[OpenAI MCPFS](https://github.com/openai/mcpfs) is an experimental client. Use a trusted server
+and a private directory. A read-only mount still permits tool calls with side effects.
+After building `mcpfs-fusefs` and putting it on PATH, run from a synced checkout in Bash:
+
+```bash
+mkdir -p tmp
+mount_dir=$(mktemp -d "$PWD/tmp/okama.XXXXXX")
+mcpfs-fusefs mount stdio:// "$mount_dir" -- "$PWD/.venv/bin/okama-mcp" stdio &
+driver=$!
+```
+
+Once the tools appear, run these commands in the same shell:
+
+```bash
+"$mount_dir/search" --tools "search assets"
+"$mount_dir/tools/analyze_portfolio" --help
+"$mount_dir/tools/analyze_portfolio" '{"portfolio":{"assets":["SPY.US","GLD.US"],"weights":[0.6,0.4],"ccy":"USD","inflation":false}}'
+fusermount3 -u -- "$mount_dir"
+wait "$driver"
+rmdir "$mount_dir"
+```
+
+See [transport and MCPFS validation](docs/research/mcp-client-compatibility.md) for timeouts,
+nested inputs and decoding returned PNGs.
+
 ### Self-hosting (streamable HTTP)
 
 Run okama-mcp on your own server and share it across your MCP clients:
