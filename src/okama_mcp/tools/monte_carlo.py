@@ -18,9 +18,12 @@ from typing import Any, Literal
 import okama as ok
 import pandas as pd
 from fastmcp import FastMCP
+from fastmcp.server.dependencies import get_context
+from mcp.types import ElicitRequest, ElicitRequestFormParams, ElicitResult, InputRequiredResult
+from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 from pydantic import ValidationError
 
-from okama_mcp.errors import OkamaMcpError, translates_okama_errors
+from okama_mcp.errors import OkamaMcpError, PublicInputError, translates_okama_errors
 from okama_mcp.schemas import (
     CashflowAdapter,
     CashflowSpec,
@@ -326,12 +329,49 @@ def monte_carlo_forecast(
     return result
 
 
+def _ask_withdrawal_goal(target_years: int) -> str | InputRequiredResult:
+    """Ask for one non-sensitive choice on clients with form support."""
+    guidance = "Supply goal: maintain_balance_pv, maintain_balance_fv or survival_period."
+    try:
+        ctx = get_context()
+    except RuntimeError:
+        raise PublicInputError(guidance) from None
+    request = ctx.request_context
+    if request is None or request.protocol_version not in MODERN_PROTOCOL_VERSIONS:
+        raise PublicInputError(guidance)
+    caps = ctx.session.client_capabilities
+    elicitation = caps.elicitation if caps else None
+    # An empty elicitation declaration implies form support in MCP 2026-07-28.
+    if elicitation is None or (elicitation.form is None and elicitation.url is not None):
+        raise PublicInputError(guidance)
+    if ctx.input_responses is None:
+        return InputRequiredResult(input_requests={
+            "withdrawal_goal": ElicitRequest(params=ElicitRequestFormParams(
+                message=(
+                    "Choose the withdrawal goal: preserve purchasing power, preserve nominal capital "
+                    f"or fund withdrawals for {target_years} years."
+                ),
+                requested_schema={
+                    "type": "object",
+                    "properties": {"goal": {"type": "string", "enum": list(_WITHDRAWAL_GOALS)}},
+                    "required": ["goal"],
+                },
+            )),
+        })
+    response = ctx.input_responses.get("withdrawal_goal")
+    if isinstance(response, ElicitResult) and response.action == "accept" and response.content:
+        goal = response.content.get("goal")
+        if isinstance(goal, str) and goal in _WITHDRAWAL_GOALS:
+            return goal
+    raise PublicInputError("Withdrawal calculation stopped. Supply an explicit goal to continue.")
+
+
 @translates_okama_errors
 def find_the_largest_withdrawals_size(
     portfolio: PortfolioSpec,
     mc: MCSpec,
     cashflow: CashflowSpec,
-    goal: str,
+    goal: str | None = None,
     withdrawals_range: tuple[float, float] = (0.0, 1.0),
     target_survival_period: int = 25,
     percentile: int = 20,
@@ -339,9 +379,10 @@ def find_the_largest_withdrawals_size(
     tolerance_rel: float = 0.1,
     iter_max: int = 20,
     include_solutions: bool = False,
-) -> dict[str, Any]:
+) -> dict[str, Any] | InputRequiredResult:
     """Largest sustainable withdrawal size for a Monte Carlo cash-flow plan.
 
+    Omit ``goal`` to ask via a supported MCP form. Otherwise provide it explicitly.
     ``goal`` is one of: ``maintain_balance_pv`` (keep real purchasing power),
     ``maintain_balance_fv`` (keep nominal value), or ``survival_period`` (last at
     least ``target_survival_period`` years). The ``cashflow`` strategy provides
@@ -349,6 +390,11 @@ def find_the_largest_withdrawals_size(
     confidence percentile evaluated (e.g. 20 = pessimistic). Returns the found
     withdrawal in absolute and relative terms plus the solver's relative error.
     """
+    if goal is None:
+        choice = _ask_withdrawal_goal(target_survival_period)
+        if isinstance(choice, InputRequiredResult):
+            return choice
+        goal = choice
     if goal not in _WITHDRAWAL_GOALS:
         raise OkamaMcpError(f"goal must be one of {_WITHDRAWAL_GOALS}, got {goal!r}")
     pf, mc_spec = _prepare_dcf(portfolio, mc, cashflow)

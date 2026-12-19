@@ -493,3 +493,72 @@ def test_survival_distribution_and_scenario_samples() -> None:
             withdrawal_abs=10, withdrawal_rel=0.02, error_rel=0.001, solutions=pd.DataFrame({"error_rel": [0.001]})))
         solution = mc_tool.find_the_largest_withdrawals_size(*args, goal="survival_period", include_solutions=True)
         assert solution["solutions"]["data"] == [[0.001]]
+
+
+@pytest.mark.parametrize("action", ["accept", "decline", "cancel", "unsupported", "legacy", "explicit"])
+async def test_missing_withdrawal_goal(action: str) -> None:
+    from typing import Any
+
+    from fastmcp import Client
+    from fastmcp.client.elicitation import ElicitResult
+
+    from okama_mcp.server import create_server
+
+    calls = []
+
+    async def answer(message: str, response_type: Any, params: Any, context: Any) -> ElicitResult:
+        calls.append(params.requested_schema)
+        return ElicitResult(action=action, content={"goal": "maintain_balance_pv"} if action == "accept" else None)
+
+    arguments = {"portfolio": VALID_PF_SPEC, "mc": VALID_MC_SPEC, "cashflow": VALID_INDEXATION_CASHFLOW}
+    if action == "explicit":
+        arguments["goal"] = "survival_period"
+    pf = _make_pf_mock()
+    pf.dcf.find_the_largest_withdrawals_size = MagicMock(return_value=SimpleNamespace(
+        success=True, withdrawal_abs=-100, withdrawal_rel=-0.04, error_rel=0.01, solutions=None,
+    ))
+    handler = None if action == "unsupported" else answer
+    with patch.object(mc_tool, "_prepare_dcf", return_value=(pf, mc_tool.MCSpec.model_validate(VALID_MC_SPEC))):
+        mode = "legacy" if action == "legacy" else "auto"
+        async with Client(create_server(), mode=mode, elicitation_handler=handler) as client:
+            result = await client.call_tool_mcp("find_the_largest_withdrawals_size", arguments)
+    if action in ("accept", "explicit"):
+        assert not result.is_error, result.content
+        assert result.structured_content["goal"] == ("survival_period" if action == "explicit" else "maintain_balance_pv")
+        pf.dcf.find_the_largest_withdrawals_size.assert_called_once()
+    else:
+        pf.dcf.find_the_largest_withdrawals_size.assert_not_called()
+        assert result.is_error
+        assert ("maintain_balance_pv" if action in ("unsupported", "legacy") else "stopped") in result.content[0].text
+    assert len(calls) == (0 if action in ("explicit", "unsupported", "legacy") else 1)
+    if calls:
+        assert set(calls[0]["properties"]) == {"goal"}
+
+
+def test_missing_goal_without_session_has_actionable_guidance() -> None:
+    from okama_mcp.errors import PublicInputError
+
+    with pytest.raises(PublicInputError, match="Supply goal"):
+        mc_tool.find_the_largest_withdrawals_size(VALID_PF_SPEC, VALID_MC_SPEC, VALID_INDEXATION_CASHFLOW)
+
+
+@pytest.mark.parametrize("capability", [{}, {"url": {}}])
+def test_goal_form_capability_compatibility(capability: dict) -> None:
+    from mcp.types import ClientCapabilities, InputRequiredResult
+
+    from okama_mcp.errors import PublicInputError
+
+    context = SimpleNamespace(
+        request_context=SimpleNamespace(protocol_version="2026-07-28"),
+        session=SimpleNamespace(client_capabilities=ClientCapabilities(elicitation=capability)),
+        input_responses=None,
+    )
+    args = (VALID_PF_SPEC, VALID_MC_SPEC, VALID_INDEXATION_CASHFLOW)
+    with patch.object(mc_tool, "get_context", return_value=context):
+        if "url" in capability:
+            with pytest.raises(PublicInputError, match="Supply goal"):
+                mc_tool.find_the_largest_withdrawals_size(*args)
+        else:
+            request = mc_tool.find_the_largest_withdrawals_size(*args, target_survival_period=12)
+            assert isinstance(request, InputRequiredResult)
+            assert "12 years" in request.input_requests["withdrawal_goal"].params.message
