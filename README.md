@@ -334,12 +334,17 @@ For composition, component dates, downside risk, risk and return histories, set
 
 ### Monte Carlo DCF
 
+For `find_the_largest_withdrawals_size`, provide `goal` explicitly or omit it on a form-capable
+MCP 2026-07-28 client. The server asks only for the goal. Declining or cancelling stops the
+calculation. Other clients should pass `maintain_balance_pv`, `maintain_balance_fv` or
+`survival_period` directly.
+
 | Tool | Purpose |
 |---|---|
 | `monte_carlo_forecast(portfolio, mc, cashflow)` | Forward simulation with one of five cash-flow strategies (`indexation`, `percentage`, `time_series`, `vanguard`, `cut_if_drawdown`). Returns percentile wealth bands, terminal-wealth stats, survival metrics. Includes the money-weighted IRR distribution (percentiles + mean). |
 | `get_monte_carlo_survival_distribution(portfolio, mc, cashflow, threshold?, discount_rate?, full?)` | Survival periods in years and their percentiles. A threshold of 0.05 sets a floor at 5% of starting capital, adjusted by the discount rate. |
 | `get_portfolio_irr(portfolio, cashflow)` | Historical money-weighted return (IRR) for a contribution/withdrawal plan. |
-| `find_the_largest_withdrawals_size(portfolio, mc, cashflow, goal, ...)` | Largest sustainable withdrawal (Monte Carlo) for a `goal`: keep real purchasing power, keep nominal balance, or survive N years. |
+| `find_the_largest_withdrawals_size(portfolio, mc, cashflow, goal?, ...)` | Largest sustainable withdrawal (Monte Carlo) for a `goal`: keep real purchasing power, keep nominal balance, or survive N years. |
 | `get_monte_carlo_cash_flow(portfolio, mc, cashflow, discounting?)` | Monte Carlo distribution of future cash flows over time (percentile bands). |
 
 Both `monte_carlo_forecast` and `get_monte_carlo_cash_flow` accept `discounting="pv"` or
