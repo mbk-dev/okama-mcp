@@ -11,7 +11,7 @@ from fastmcp.skills import SkillsClientExtension
 from okama_mcp.server import create_server
 
 CORE = {"finding-financial-assets", "stress-testing-portfolios", "retirement-planning"}
-NAMES = CORE | {"financial-planning"}
+NAMES = CORE | {"financial-planning", "scenario-comparison"}
 
 
 async def test_financial_workflow_manifests() -> None:
@@ -108,3 +108,14 @@ async def test_missing_planner_keeps_portfolio_guides(monkeypatch: pytest.Monkey
         for name in NAMES - CORE:
             with pytest.raises(MCPError):
                 await client.read_resource(f"skill://{name}/SKILL.md")
+
+
+async def test_alternatives_without_mode_comparison(monkeypatch: pytest.MonkeyPatch) -> None:
+    import okama_planner.ai as ai
+
+    monkeypatch.setattr(ai, "compare_portfolio_modes", None)
+    async with Client(create_server(), extensions=[SkillsClientExtension()]) as client:
+        tools = {tool.name for tool in await client.list_tools()}
+        assert "planner_forecast" in tools
+        assert "planner_compare_modes" not in tools
+        assert {entry.frontmatter.name for entry in await client.list_skills()} == NAMES

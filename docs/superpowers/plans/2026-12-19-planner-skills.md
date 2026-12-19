@@ -35,9 +35,9 @@ support, mode changes across connections and invalid signatures after a restart.
 
 ### Task 3: Comparisons (#53)
 
-- [ ] Expect scenario-comparison with planner_forecast even without planner_compare_modes.
-- [ ] Add its workflow and replay age 60 vs 65 and matched portfolio modes.
-- [ ] Check refusal of uncontrolled comparisons and commit.
+- [x] Expect scenario-comparison with planner_forecast even without planner_compare_modes.
+- [x] Add its workflow and replay age 60 vs 65 and matched portfolio modes.
+- [x] Check refusal of uncontrolled comparisons and commit.
 
 ### Task 4: Local guides (#54)
 
