@@ -17,10 +17,43 @@ from typing import Any
 
 from fastmcp import Client
 from fastmcp.client.transports import StdioTransport
+from fastmcp.skills import SkillsClientExtension
+from mcp.shared.exceptions import MCPError
 from openpyxl import load_workbook
 from okama_planner.storage import PlannerStore
 
 MARKER = "PRIVATE_SYNTHETIC_RELEASE_MARKER"
+
+
+PUBLIC = {"finding-financial-assets", "stress-testing-portfolios", "retirement-planning",
+          "financial-planning", "scenario-comparison"}
+LOCAL = {"client-management", "financial-reporting"}
+
+
+async def catalog(client: Client, local: set[str]) -> dict[str, str]:
+    """Read every installed guide and reject direct access to unavailable resources."""
+    entries = await client.list_skills()
+    names = {item.frontmatter.name for item in entries}
+    assert names == PUBLIC | local, names
+    return await read_guides(client, local)
+
+
+async def read_guides(client: Client, local: set[str]) -> dict[str, str]:
+    files = {}
+    for name in PUBLIC | LOCAL:
+        for filename in ("SKILL.md", "_manifest"):
+            uri = f"skill://{name}/{filename}"
+            if name in PUBLIC | local:
+                text = (await client.read_resource(uri))[0].text
+                assert text and MARKER not in text
+                files[uri] = text
+            else:
+                try:
+                    await client.read_resource(uri)
+                except MCPError:
+                    continue
+                raise AssertionError(f"Unexpected access to {uri}")
+    return files
 
 
 def data(response: Any) -> Any:
@@ -51,7 +84,8 @@ async def acceptance(fixtures: Path, output: Path, live: bool = False) -> None:
                "--reports-dir", str(reports)]
     transport = StdioTransport(command=sys.executable, args=command, cwd=str(output),
                                log_file=output / "server.log")
-    async with Client(transport) as client:
+    async with Client(transport, extensions=[SkillsClientExtension()]) as client:
+        original = await catalog(client, LOCAL)
         names = {tool.name for tool in await client.list_tools()}
         assert {"planner_forecast", "planner_compare_modes", "client_list", "client_load_plan",
                 "client_forecast", "planner_export_report", "finplan_forecast", "finplan_backtest"} <= names
@@ -105,14 +139,29 @@ async def acceptance(fixtures: Path, output: Path, live: bool = False) -> None:
             assert core["plan_spec"]["scenarios"] == 20
         assert data(await client.call_tool_mcp("client_data_mode_set", {"mode": "personal_data"})) == {
             "mode": "personal_data"}
+        assert await catalog(client, LOCAL) == original
     personal_transport = StdioTransport(command=sys.executable, args=command,
                                        cwd=str(output), log_file=output / "personal-server.log")
-    async with Client(personal_transport) as client:
+    async with Client(personal_transport, extensions=[SkillsClientExtension()]) as client:
+        assert await catalog(client, LOCAL) == original
+        stale = await client.call_tool_mcp("planner_export_report", {"report": {
+            "filename": "stale.xlsx", "scenarios": [scenario]}})
+        assert stale.is_error and len(list(reports.iterdir())) == 1
+        fresh = []
+        for label, inputs in (("A", request), ("B", variant)):
+            result = data(await client.call_tool_mcp("planner_forecast", {"request": inputs}))
+            fresh.append({"label": label, "request": inputs, "result": result})
+        pair = data(await client.call_tool_mcp("planner_export_report", {"report": {
+            "filename": "pair.xlsx", "scenarios": fresh}}))
+        assert pair["scenarios"] == 2 and pair["filename"] != "pair.xlsx"
+        assert Path(pair["filename"]).name == pair["filename"]
+        assert (reports / pair["filename"]).is_file()
         personal_names = {tool.name for tool in await client.list_tools()}
         assert len(personal_names) == 95
         assert data(await client.call_tool_mcp("client_data_mode_get", {})) == {"mode": "personal_data"}
         visible = await client.call_tool_mcp("client_get", {"code": code})
         assert not visible.is_error and MARKER in visible.model_dump_json()
+        assert "DENIED" not in visible.model_dump_json()
         created = await client.call_tool_mcp("client_create", {"details": {"full_name": "Synthetic CRUD"}})
         assert not created.is_error
         new_code = json.loads(created.content[0].text)["code"]
@@ -132,9 +181,17 @@ async def acceptance(fixtures: Path, output: Path, live: bool = False) -> None:
         data(await client.call_tool_mcp("client_get", {"code": code}))
         denied = await client.call_tool_mcp("client_delete", {"code": code})
         assert denied.is_error
+        assert await catalog(client, LOCAL) == original
+    for name, option, path in (("client-management", "--client-db", database),
+                               ("financial-reporting", "--reports-dir", reports)):
+        single = StdioTransport(command=sys.executable, args=[*command[:4], option, str(path)],
+                                cwd=str(output), log_file=output / f"{name}.log")
+        async with Client(single, extensions=[SkillsClientExtension()]) as client:
+            await catalog(client, {name})
     public_transport = StdioTransport(command=sys.executable, args=["-I", "-m", "okama_mcp.transport", "stdio"],
                                      cwd=str(output), log_file=output / "public-server.log")
-    async with Client(public_transport) as client:
+    async with Client(public_transport, extensions=[SkillsClientExtension()]) as client:
+        await catalog(client, set())
         public_names = {tool.name for tool in await client.list_tools()}
         assert len(public_names) == 77
         assert "import_portfolio_csv" in public_names
@@ -142,9 +199,12 @@ async def acceptance(fixtures: Path, output: Path, live: bool = False) -> None:
         assert parsed.structured_content["assets"] == ["GLD.US"]
         assert "planner_forecast" in public_names and "planner_compare_modes" in public_names
         assert "client_list" not in public_names and "planner_export_report" not in public_names
+    async with Client(public_transport, mode="legacy") as client:
+        listed = {str(item.uri) for item in await client.list_resources() if str(item.uri).startswith("skill://")}
+        assert listed == set(await read_guides(client, set()))
     receipt = {"versions": versions, "installed_modules": installed, "tool_count": len(names),
                "forecast_metrics": forecast["metrics"], "anonymous_report": workbook.name,
-               "privacy_rejections": ["unsigned", "tampered", "invalid_request"],
+               "privacy_rejections": ["unsigned", "tampered", "stale", "invalid_request"],
                "public_tool_count": len(public_names), "personal_tool_count": len(personal_names), "live_finplan": live, "status": "PASS"}
     (output / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
     print(json.dumps(receipt, indent=2))
