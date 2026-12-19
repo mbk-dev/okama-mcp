@@ -9,7 +9,7 @@ rejected an actual 2008 history for a fund launched in 2020.
 Use two independent, read-only Codex sessions with gpt-6.2-sol at high effort, no tool use,
 and the [same 21 prompts](cases.md) in one batch per session. Append the sorted base catalog
 names, separated by commas. For the guided run append the three packaged SKILL.md files in
-lexicographic path order. Compare the [control](control.md) and [guided](guided.md) answers
+lexicographic path order. The evaluated guide revision was 4d0e14c, before a later clarification on withdrawal percentiles. Compare the [control](control.md) and [guided](guided.md) answers
 against the following retrospective checklist. Award one point per prompt when all listed
 elements appear. A missed point may be an omitted parameter rather than a wrong conclusion.
 

@@ -8,6 +8,9 @@ description: Use when modeling retirement spending, sustainable withdrawals, sta
 Ask for missing inputs that change the calculation. Establish starting capital,
 portfolio, spending currency, horizon, payment timing, inflation basis and terminal goal.
 Use the full specification on each call.
+Before optimizing withdrawals, clarify the acceptable shortfall risk and the simulation
+percentile. Report the percentile used, solver success and relative error with the result.
+A chosen percentile does not guarantee a future outcome.
 
 | Goal | Tool and parameter |
 | --- | --- |

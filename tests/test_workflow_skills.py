@@ -19,6 +19,7 @@ async def test_financial_workflow_manifests() -> None:
         for entry in entries:
             assert (await client.get_skill_mcp(entry.uri)).skill == entry
             assert isinstance(entry.resources, list)
+            assert [item.uri for item in entry.resources] == [entry.uri]
             for item in entry.resources:
                 assert item.uri.endswith(".md")
                 content = (await client.read_resource(item.uri))[0].text.encode()
@@ -33,4 +34,6 @@ async def test_skills_can_be_read_without_extension() -> None:
             uri = f"skill://{name}/SKILL.md"
             assert uri in resources
             assert (await client.read_resource(uri))[0].text
-        assert all("create-client" not in uri for uri in resources)
+        assert {uri for uri in resources if uri.startswith("skill://")} == {
+            f"skill://{name}/{filename}" for name in NAMES for filename in ("SKILL.md", "_manifest")
+        }
