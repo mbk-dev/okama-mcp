@@ -18,6 +18,7 @@ from typing import Any, Literal
 import okama as ok
 import pandas as pd
 from fastmcp import FastMCP
+from fastmcp.apps import AppConfig
 from fastmcp.server.dependencies import get_context
 from mcp.types import ElicitRequest, ElicitRequestFormParams, ElicitResult, InputRequiredResult
 from mcp_types.version import MODERN_PROTOCOL_VERSIONS
@@ -445,6 +446,6 @@ def get_monte_carlo_survival_distribution(
 def register(mcp: FastMCP) -> None:
     """Register Phase 5 Monte Carlo tools with the FastMCP server."""
     mcp.tool(get_portfolio_irr, annotations={"readOnlyHint": True})
-    mcp.tool(monte_carlo_forecast, annotations={"readOnlyHint": True})
+    mcp.tool(monte_carlo_forecast, app=AppConfig(resource_uri="ui://okama/charts.html"), annotations={"readOnlyHint": True})
     mcp.tool(find_the_largest_withdrawals_size, annotations={"readOnlyHint": True})
     mcp.tool(get_monte_carlo_survival_distribution, annotations={"readOnlyHint": True})

@@ -1,0 +1,528 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Okama charts</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #fff;
+      --ink: #111827;
+      --secondary: #4b5563;
+      --grid: #eceef2;
+      --edge: #c3c2b7;
+      --blue: #2a78d6;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #1a1a19;
+        --ink: #fff;
+        --secondary: #c3c2b7;
+        --grid: #2c2c2a;
+        --edge: #898781;
+      }
+    }
+    body {
+      margin: 0;
+      padding: 16px;
+      background: var(--bg);
+      color: var(--ink);
+      font:
+        14px/1.5 system-ui,
+        -apple-system,
+        Segoe UI,
+        Roboto,
+        sans-serif;
+      font-variant-numeric: tabular-nums;
+      overflow-wrap: anywhere;
+    }
+    h1 {
+      font-size: 19px;
+      margin: 0 0 4px;
+    }
+    p,
+    label,
+    summary,
+    th {
+      color: var(--secondary);
+      font-size: 13px;
+      margin: 0;
+    }
+    svg {
+      display: block;
+      width: 100%;
+      touch-action: pan-y;
+    }
+    text {
+      fill: var(--secondary);
+      font-size: 12px;
+    }
+    circle,
+    summary,
+    button,
+    select {
+      cursor: pointer;
+    }
+    circle:hover,
+    circle:focus {
+      stroke: var(--ink);
+      stroke-width: 2;
+    }
+    #selection,
+    form,
+    fieldset {
+      display: flex;
+      align-items: end;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin: 12px 0;
+    }
+    fieldset {
+      border: 1px solid var(--grid);
+      border-radius: 10px;
+      margin: 0;
+      min-width: 0;
+      flex: 1 1 260px;
+    }
+    input,
+    select,
+    button {
+      display: block;
+      font: inherit;
+      color: inherit;
+      padding: 7px 10px;
+      border: 1px solid var(--edge);
+      border-radius: 7px;
+      background: var(--bg);
+      max-width: 100%;
+      box-sizing: border-box;
+    }
+    input {
+      width: 145px;
+    }
+    button {
+      background: #2169bf;
+      color: white;
+      border-color: transparent;
+      font-weight: 600;
+    }
+    button:disabled {
+      opacity: 0.6;
+    }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      white-space: nowrap;
+    }
+    th,
+    td {
+      text-align: right;
+      padding: 6px 10px;
+      border-bottom: 1px solid var(--grid);
+    }
+    th:first-child {
+      text-align: left;
+      padding-left: 0;
+    }
+    #grid,
+    pre {
+      overflow: auto;
+    }
+    #terminal {
+      font-size: 20px;
+      font-weight: 600;
+    }
+    [role='alert'] {
+      color: light-dark(#ad3030, #ff9696);
+    }
+    details {
+      margin-top: 12px;
+    }
+  </style>
+  <h1>Okama</h1>
+  <p id="subtitle">Waiting for calculation…</p>
+  <div id="plot"></div>
+  <div id="selection"></div>
+  <div id="grid"></div>
+  <form></form>
+  <p role="alert"></p>
+  <details hidden>
+    <summary>Calculation inputs</summary>
+    <pre></pre>
+  </details>
+  <details id="values" hidden>
+    <summary>Exact chart values</summary>
+    <pre></pre>
+  </details>
+  <script>
+    'use strict'
+    const $ = (selector) => document.querySelector(selector)
+    const statusLine = $('[role=alert]')
+    const number = (value) =>
+      Number.isFinite(value) ? value.toLocaleString('en-US', { maximumFractionDigits: 2 }) : '—'
+    const percent = (value) => (Number.isFinite(value) ? number(100 * value) + '%' : '—')
+    function add(parent, tag, text, props = {}) {
+      const node = document.createElement(tag)
+      if (text != null) node.textContent = text
+      Object.assign(node, props)
+      parent.append(node)
+      return node
+    }
+    function table(header, rows) {
+      $('#grid').replaceChildren()
+      const root = add($('#grid'), 'table')
+      if (header) {
+        const tr = add(root, 'tr')
+        for (const h of header) add(tr, 'th', h)
+      }
+      for (const [label, ...values] of rows) {
+        const tr = add(root, 'tr')
+        add(tr, 'th', label)
+        for (const value of values) {
+          const cell = add(tr, 'td', header ? (typeof value === 'string' ? value : number(value)) : percent(value))
+          cell.dataset.value = value
+          cell.dataset.name = label
+        }
+      }
+    }
+    function plot(xs, lines, labels, select, opacity = 0.12, transitions = []) {
+      const width = Math.max(260, $('#plot').clientWidth),
+        height = width < 480 ? 236 : 290
+      redraw = () => {
+        if (Math.max(260, $('#plot').clientWidth) === width) return
+        plot(xs, lines, labels, select, opacity, transitions)
+        if (select) select(Number($('select').value))
+      }
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+      svg.setAttribute('viewBox', [0, 0, width, height].join(' '))
+      svg.setAttribute('role', 'group')
+      svg.setAttribute('aria-label', $('h1').textContent)
+      $('#plot').replaceChildren(svg)
+      function draw(tag, attrs, text) {
+        const el = document.createElementNS(svg.namespaceURI, tag)
+        for (const [name, value] of Object.entries(attrs)) el.setAttribute(name, value)
+        if (text != null) el.textContent = text
+        svg.append(el)
+        return el
+      }
+      const ys = lines.flat().filter(Number.isFinite)
+      if (!ys.length || !xs.length || !xs.every(Number.isFinite)) throw Error('Missing chart values')
+      const left = 64,
+        right = width - 28,
+        bottom = height - 34
+      const low = Math.min(...ys),
+        high = Math.max(...ys),
+        start = Math.min(...xs),
+        end = Math.max(...xs)
+      const x = (i) => left + ((xs[i] - start) / (end - start || 1)) * (right - left)
+      const y = (v) => bottom - ((v - low) / (high - low || 1)) * (bottom - 22)
+      const short = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
+      for (let i = 0; i <= (low === high ? 0 : 4); i++) {
+        const v = low + ((high - low) * i) / 4
+        draw('line', { x1: left, x2: right, y1: y(v), y2: y(v), stroke: 'var(--grid)' })
+        draw('text', { x: left - 8, y: y(v) + 4, 'text-anchor': 'end' }, select ? percent(v) : short.format(v))
+      }
+      const count = width < 460 ? 2 : 4
+      for (let i = 0; i <= count; i++) {
+        const idx = Math.round(((xs.length - 1) * i) / count)
+        const label = select ? percent(start + ((end - start) * i) / count) : String(labels[idx]).slice(0, 7)
+        if (i && (select ? start === end : idx === Math.round(((xs.length - 1) * (i - 1)) / count))) continue
+        draw(
+          'text',
+          { x: select ? left + ((right - left) * i) / count : x(idx), y: bottom + 22, 'text-anchor': 'middle' },
+          label,
+        )
+      }
+      function path(line) {
+        return line
+          .map((v, i) =>
+            Number.isFinite(v) ? (Number.isFinite(line[i - 1]) ? 'L' : 'M') + x(i) + ' ' + y(v) : '',
+          )
+          .join(' ')
+      }
+      const blue = 'var(--blue)'
+      if (!select && lines.length > 1 && lines[0].every(Number.isFinite) && lines.at(-1).every(Number.isFinite)) {
+        const back = lines
+          .at(-1)
+          .map((v, i) => 'L' + x(i) + ' ' + y(v))
+          .reverse()
+          .join(' ')
+        draw('path', { d: path(lines[0]) + back + 'Z', fill: blue, opacity })
+      }
+      for (const date of transitions) {
+        const i = labels.indexOf(date)
+        if (i > 0)
+          draw('line', {
+            'data-stage': date,
+            x1: x(i),
+            x2: x(i),
+            y1: 22,
+            y2: bottom,
+            stroke: '#898781',
+            'stroke-dasharray': '4 4',
+          })
+      }
+      draw('path', { d: path(lines[select ? 0 : 1]), stroke: blue, 'stroke-width': 2.5, fill: 'none' })
+      if (select)
+        lines[0].forEach((v, i) => {
+          if (!Number.isFinite(v)) return
+          const dot = draw('circle', {
+            cx: x(i),
+            cy: y(v),
+            r: 5,
+            fill: blue,
+            stroke: 'var(--bg)',
+            tabindex: 0,
+            role: 'button',
+            'aria-label': 'Point ' + (i + 1) + ', risk ' + percent(xs[i]) + ', return ' + percent(v),
+          })
+          dot.onclick = () => select(i)
+          dot.onkeydown = (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault()
+              select(i)
+            }
+          }
+        })
+    }
+    function frontier(data) {
+      const { columns, data: rows } = data.ef_points
+      const column = (name) => rows.map((row) => row[columns.indexOf(name)])
+      $('h1').textContent = 'Efficient frontier'
+      $('#subtitle').textContent = 'Annual mean return vs. risk · ' + data.ccy
+      const picker = add($('#selection'), 'select', null, { ariaLabel: 'Portfolio point' })
+      rows.forEach((_, i) => add(picker, 'option', 'Portfolio ' + (i + 1), { value: i }))
+      function choose(i) {
+        picker.value = i
+        document.querySelectorAll('circle').forEach((dot, j) => {
+          dot.setAttribute('fill', j === i ? '#eda100' : 'var(--blue)')
+          dot.setAttribute('r', j === i ? 8 : 5)
+        })
+        table(
+          null,
+          ['Risk', 'Mean return', 'CAGR', ...data.symbols]
+            .filter((k) => columns.includes(k))
+            .map((k) => [k, column(k)[i]]),
+        )
+      }
+      picker.onchange = () => choose(+picker.value)
+      plot(column('Risk'), [column('Mean return')], null, choose)
+      choose(0)
+    }
+    function forecast(data, args) {
+      const plan = data.plan_spec
+      const paths = data.wealth_paths,
+        bands = paths.percentiles
+      const keys = Object.keys(bands)
+        .map(Number)
+        .sort((a, b) => a - b)
+      const mid = keys.includes(50) ? 50 : keys[Math.floor(keys.length / 2)]
+      const center = bands[mid].values
+      const currency = (plan ? plan.stages[0].portfolio : data.portfolio_spec).ccy || 'USD'
+      $('h1').textContent = plan ? 'Financial plan' : 'Monte Carlo forecast'
+      $('#subtitle').textContent =
+        currency +
+        ' · ' +
+        (data.discounting === 'pv' ? 'Present' : 'Future') +
+        ' value · ' +
+        paths.n_scenarios +
+        ' paths · P' +
+        keys[0] +
+        '–P' +
+        keys.at(-1) +
+        ' · Seed ' +
+        ((plan || data.mc_spec).random_seed ?? 'random')
+      const boundaries = data.stage_boundaries
+      const transitions = boundaries?.data.slice(0, -1).map((row) => row[boundaries.columns.indexOf('date')]) || []
+      const opacity = keys[0] <= 5 ? 0.07 : keys[0] >= 25 ? 0.25 : 0.12
+      plot(
+        paths.index.map((_, i) => i),
+        [bands[keys[0]].values, center, bands[keys.at(-1)].values],
+        paths.index,
+        null,
+        opacity,
+        transitions,
+      )
+      add($('#selection'), 'span', 'Final balance · P' + mid)
+      add($('#selection'), 'strong', number(center.at(-1)) + ' ' + currency, { id: 'terminal' }).dataset.value =
+        center.at(-1)
+      if (plan) {
+        const b = data.stage_boundaries
+        table(
+          ['Stage', ...b.columns],
+          b.data.map((row, i) => [b.index[i], ...row]),
+        )
+      }
+      if (!canCall || !args || !(plan ? args.plan : args.mc && args.cashflow)) return
+      const form = $('form')
+      const draft = JSON.parse(JSON.stringify(args))
+      const updates = []
+      function input(group, label, id, obj, key, initial, props = {}) {
+        const field = add(add(group, 'label', label), 'input', null, {
+          type: 'number',
+          required: true,
+          step: 'any',
+          id,
+          ...props,
+        })
+        const original = obj[key]
+        field.value = initial ?? ''
+        updates.push(() => {
+          const value = field.type === 'number' ? field.valueAsNumber : field.value
+          if (value === initial || (value === '' && initial == null)) obj[key] = original
+          else obj[key] = value === '' ? null : value
+        })
+      }
+      input(
+        form,
+        'Initial balance',
+        'capital',
+        draft.plan || draft.cashflow,
+        'initial_investment',
+        plan ? (plan.initial_investment ?? 1000) : data.cashflow_spec.initial_investment,
+        { min: '0.00000001' },
+      )
+      const stages = plan ? draft.plan.stages : [draft.mc]
+      stages.forEach((stage, i) => {
+        const group = add(form, 'fieldset')
+        const flow = plan ? stage.cashflow : draft.cashflow
+        add(group, 'legend', plan ? data.stages[i].name : 'Scenario')
+        input(group, 'Years', 'years' + i, stage, 'period_years', stage.period_years ?? 25, {
+          step: 1,
+          min: 1,
+          max: plan ? 100 : 200,
+        })
+        if (flow && ('amount' in flow || 'percentage' in flow)) {
+          const key = 'amount' in flow ? 'amount' : 'percentage'
+          input(
+            group,
+            (key === 'amount' ? 'Cash flow' : 'Fraction') + ' / ' + flow.frequency,
+            'flow' + i,
+            flow,
+            key,
+            flow[key],
+            key === 'percentage' ? { min: -1, max: 1 } : {},
+          )
+        }
+        if (plan) {
+          for (const [prefix, key] of [
+            ['start', 'first_date'],
+            ['end', 'last_date'],
+          ]) {
+            input(group, 'History ' + prefix, prefix + i, stage.portfolio, key, stage.portfolio[key], {
+              type: 'month',
+              required: false,
+              step: 1,
+            })
+          }
+        }
+      })
+      const submit = add(form, 'button', 'Recalculate', { type: 'submit' })
+      form.onsubmit = (event) => {
+        event.preventDefault()
+        if (submit.disabled) return
+        for (const apply of updates) apply()
+        if (plan && stages.some(({ portfolio: p }) => p.first_date && p.last_date && p.first_date > p.last_date)) {
+          statusLine.textContent = 'History start must be on or before history end.'
+          return
+        }
+        statusLine.textContent = 'Calculating…'
+        submit.disabled = true
+        const id = ++serial
+        pending = { id, args: draft }
+        post({
+          id,
+          method: 'tools/call',
+          params: { name: plan ? 'finplan_forecast' : 'monte_carlo_forecast', arguments: draft },
+        })
+        setTimeout(() => {
+          if (pending?.id === id) fail()
+        }, 90000)
+      }
+    }
+    let redraw,
+      args,
+      pending,
+      canCall = false,
+      serial = 1
+    function post(message) {
+      window.parent.postMessage({ jsonrpc: '2.0', ...message }, '*')
+    }
+    function fail() {
+      pending = null
+      statusLine.textContent = 'Calculation unavailable. Check the inputs or run the tool directly.'
+      if ($('button')) $('button').disabled = false
+    }
+    function display(result, inputs) {
+      const data = result?.structuredContent
+      if (!data || result.isError) return fail()
+      for (const selector of ['#grid', '#selection', 'form', '#plot']) $(selector).replaceChildren()
+      statusLine.textContent = ''
+      $('pre').textContent = JSON.stringify(inputs || data.spec || data.plan_spec || data.mc_spec, null, 2)
+      $('details').hidden = false
+      const values = $('#values')
+      values.hidden = false
+      values.open = false
+      $('#values pre').textContent = ''
+      values.ontoggle = () => {
+        if (!values.open) return
+        const paths = data.wealth_paths
+        const bands = paths && Object.keys(paths.percentiles)
+        const rows = paths
+          ? [
+              ['Date', ...bands.map((key) => 'P' + key)],
+              ...paths.index.map((date, i) => [date, ...bands.map((k) => paths.percentiles[k].values[i])]),
+            ]
+          : [data.ef_points.columns, ...(data.ef_points.data || [])]
+        $('#values pre').textContent = rows.map((row) => row.join('\t')).join('\n')
+      }
+      if (data.ef_points && !data.ef_points.data) {
+        values.hidden = true
+        statusLine.textContent = 'Incomplete frontier. Request fewer points to see the chart.'
+        return
+      }
+      try {
+        if (data.ef_points) frontier(data)
+        else forecast(data, inputs)
+      } catch {
+        fail()
+      }
+    }
+    window.addEventListener('message', (event) => {
+      const msg = event.data
+      if (event.source !== window.parent || msg?.jsonrpc !== '2.0') return
+      if (msg.method === 'ui/resource-teardown') {
+        pending = null
+        return post({ id: msg.id, result: {} })
+      }
+      if (msg.id === 1 && !msg.method) {
+        if (!msg.result) return fail()
+        canCall = Boolean(msg.result.hostCapabilities?.serverTools)
+        post({ method: 'ui/notifications/initialized', params: {} })
+        if (window.ResizeObserver)
+          new ResizeObserver(() => {
+            redraw?.()
+            post({ method: 'ui/notifications/size-changed', params: { height: document.body.offsetHeight } })
+          }).observe(document.body)
+      } else if (msg.method === 'ui/notifications/tool-input') {
+        args = msg.params.arguments
+      } else if (msg.method === 'ui/notifications/tool-result') {
+        pending = null
+        display(msg.params, args)
+      } else if (pending && msg.id === pending.id && !msg.method) {
+        const inputs = pending.args
+        pending = null
+        display(msg.result, inputs)
+      }
+    })
+    post({
+      id: 1,
+      method: 'ui/initialize',
+      params: {
+        protocolVersion: '2026-01-26',
+        appInfo: { name: 'Okama charts', version: '1.0.0' },
+        appCapabilities: {},
+      },
+    })
+  </script>
+</html>
