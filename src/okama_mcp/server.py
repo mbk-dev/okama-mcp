@@ -8,6 +8,7 @@ frontier and macro tools.
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 # Force matplotlib's headless backend before importing okama. okama imports
 # matplotlib eagerly, and on a headless server (HTTP transport on secondvds)
@@ -15,6 +16,19 @@ import os
 os.environ.setdefault("MPLBACKEND", "Agg")
 
 from fastmcp import FastMCP  # noqa: E402
+from fastmcp.skills import Skill  # noqa: E402
+from fastmcp.skills.extension import SkillsExtension  # noqa: E402
+from fastmcp.skills.provider import SkillCatalogProvider  # noqa: E402
+
+_WORKFLOWS = ("finding-financial-assets", "stress-testing-portfolios", "retirement-planning")
+
+
+class StaticSkillsExtension(SkillsExtension):
+    """Explicitly declare static files for MCPFS clients that require the optional key."""
+
+    def settings(self) -> dict[str, bool]:
+        return {"directoryRead": False}
+
 
 def create_server(language: str = "en") -> FastMCP:
     """Construct an isolated public registry before attaching optional local tools."""
@@ -44,6 +58,10 @@ def create_server(language: str = "en") -> FastMCP:
     )
 
     register_all(server, language=language)
+    root = Path(__file__).with_name("workflows")
+    skills = [Skill.from_files({"SKILL.md": (root / name / "SKILL.md").read_bytes()}) for name in _WORKFLOWS]
+    server.add_provider(SkillCatalogProvider(skills))
+    server.add_extension(StaticSkillsExtension())
     return server
 
 

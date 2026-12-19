@@ -221,6 +221,22 @@ setup put nginx + TLS in front; ready-made examples live in `deploy/`:
 The server is open by design — free to run, no registration. If your instance must
 not be public, restrict access at the nginx level (allow-list, VPN, or HTTP basic auth).
 
+## Financial workflows
+
+Compatible clients can discover three optional workflows through Skills over MCP.
+Clients with resource support can read the same Markdown directly with `resources/read`.
+
+| Resource | Use |
+| --- | --- |
+| `skill://finding-financial-assets/SKILL.md` | Find symbols and distinguish return indices from rate levels. |
+| `skill://stress-testing-portfolios/SKILL.md` | Check observation coverage, stale prices and proxy tracking. |
+| `skill://retirement-planning/SKILL.md` | Choose forecast stages, withdrawal units and terminal goals. |
+
+For example, ask a compatible client to use `stress-testing-portfolios` to assess whether a
+fund launched in 2020 can support a 2008 backtest. Expect a distinction between actual observations
+and a proxy simulation. The client controls activation. The server ships only these three guides.
+They require no checkout scripts, client database or separate installer. Personal intake remains retired.
+
 ## Tool catalog
 
 Tools advertise `readOnlyHint` in the MCP catalog. Charts can write a PNG on the server when

@@ -49,3 +49,11 @@ produced a broken pipe on one run. Graceful shutdown completed cleanly on repeat
 The tested driver starts cancellation after five seconds without a response. A timeout does
 not establish that a write was cancelled. Prefer direct MCP for lengthy work and avoid
 attaching a personal database to a mount.
+
+## Static workflow discovery
+
+The unmodified MCPFS revision above panicked at vfs/src/mcp.rs:700 when a server advertised
+the Skills extension with empty settings. FastMCP permits a static catalog to omit the optional
+directoryRead field. Declaring it explicitly as false allows the driver to mount the server.
+After mounting, compare each `skills/<name>/SKILL.md` with the matching file in
+`src/okama_mcp/workflows`. All three matched byte for byte. No driver changes were needed.
