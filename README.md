@@ -223,18 +223,19 @@ not be public, restrict access at the nginx level (allow-list, VPN, or HTTP basi
 
 ## Financial workflows
 
-Compatible clients can discover three optional workflows through Skills over MCP.
+Compatible clients can discover workflows based on available tools through Skills over MCP.
 Clients with resource support can read the same Markdown directly with `resources/read`.
 
 | Resource | Use |
 | --- | --- |
 | `skill://finding-financial-assets/SKILL.md` | Find symbols and distinguish return indices from rate levels. |
 | `skill://stress-testing-portfolios/SKILL.md` | Check observation coverage, stale prices and proxy tracking. |
+| `skill://financial-planning/SKILL.md` | Model household budgets, debts and goals with `planner_forecast`. |
 | `skill://retirement-planning/SKILL.md` | Choose forecast stages, withdrawal units and terminal goals. |
 
 For example, ask a compatible client to use `stress-testing-portfolios` to assess whether a
 fund launched in 2020 can support a 2008 backtest. Expect a distinction between actual observations
-and a proxy simulation. The client controls activation. The server ships only these three guides.
+and a proxy simulation. The client controls activation. Both access paths use the same tool requirements.
 They require no checkout scripts, client database or separate installer. Personal intake remains retired.
 
 ## Interactive charts

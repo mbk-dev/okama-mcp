@@ -28,10 +28,10 @@ support, mode changes across connections and invalid signatures after a restart.
 
 ### Task 2: Household and retirement (#52)
 
-- [ ] Extend the catalog test to expect financial-planning only with planner_forecast.
-- [ ] Add financial-planning and update retirement-planning under src/okama_mcp/workflows.
+- [x] Extend the catalog test to expect financial-planning only with planner_forecast.
+- [x] Add financial-planning and update retirement-planning under src/okama_mcp/workflows.
   Replay single regime, stages, debt and missing inputs against docs/planner.md.
-- [ ] Verify the catalog and offline sample history, then commit.
+- [x] Verify the catalog and offline sample history, then commit.
 
 ### Task 3: Comparisons (#53)
 
