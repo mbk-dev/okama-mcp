@@ -10,7 +10,8 @@ from fastmcp.skills import SkillsClientExtension
 
 from okama_mcp.server import create_server
 
-NAMES = {"finding-financial-assets", "stress-testing-portfolios", "retirement-planning"}
+CORE = {"finding-financial-assets", "stress-testing-portfolios", "retirement-planning"}
+NAMES = CORE | {"financial-planning"}
 
 
 async def test_financial_workflow_manifests() -> None:
@@ -82,12 +83,12 @@ async def test_transport_catalog(
         assert {entry.frontmatter.name for entry in entries} == expected
         for entry in entries:
             assert (await client.get_skill_mcp(entry.uri)).skill == entry
-        for name in NAMES - expected:
+        for name in CORE - expected:
             with pytest.raises(MCPError):
                 await client.get_skill_mcp(f"skill://{name}/SKILL.md")
     async with Client(instance, mode="legacy") as client:
         resources = {str(item.uri) for item in await client.list_resources()}
-        for name in NAMES:
+        for name in CORE:
             for filename in ("SKILL.md", "_manifest"):
                 uri = f"skill://{name}/{filename}"
                 assert (uri in resources) == (name in expected)
@@ -96,3 +97,14 @@ async def test_transport_catalog(
                 else:
                     with pytest.raises(MCPError):
                         await client.read_resource(uri)
+
+
+async def test_missing_planner_keeps_portfolio_guides(monkeypatch: pytest.MonkeyPatch) -> None:
+    from okama_mcp.tools import planner
+
+    monkeypatch.setattr(planner, "get_planner_request_model", lambda: None)
+    async with Client(create_server(), extensions=[SkillsClientExtension()]) as client:
+        assert {entry.frontmatter.name for entry in await client.list_skills()} == CORE
+        for name in NAMES - CORE:
+            with pytest.raises(MCPError):
+                await client.read_resource(f"skill://{name}/SKILL.md")

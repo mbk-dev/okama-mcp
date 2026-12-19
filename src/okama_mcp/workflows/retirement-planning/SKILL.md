@@ -1,6 +1,6 @@
 ---
 name: retirement-planning
-description: Use when modeling retirement spending, sustainable withdrawals, staged contributions or inflation-adjusted principal goals in okama.
+description: Use when modeling household retirement, portfolio spending, sustainable withdrawals, staged contributions or inflation-adjusted principal goals in okama.
 ---
 
 # Model retirement spending
@@ -14,6 +14,7 @@ A chosen percentile does not guarantee a future outcome.
 
 | Goal | Tool and parameter |
 | --- | --- |
+| Retirement with loans, household income or competing goals | `planner_forecast` with one complete household request |
 | One withdrawal regime | `monte_carlo_forecast` with portfolio, mc and cashflow |
 | Contributions followed by withdrawals | `finplan_forecast` with ordered stages and a shared boundary balance |
 | Largest withdrawal preserving purchasing power | `find_the_largest_withdrawals_size` with `goal="maintain_balance_pv"` |
@@ -30,3 +31,11 @@ currency, timing and indexation. For multiple stages pair `finplan_backtest` wit
 `finplan_forecast`. Show lower percentiles, depletion risk and the terminal target separately.
 A median outcome cannot establish safety. Survival alone allows loss of real principal.
 State assumptions, missing evidence and sensitivity to the chosen scenarios.
+
+For household retirement, follow financial-planning. Confirm the retirement
+year, debt terms, income end dates and whether pension spending replaces
+existing expenses. Use anonymous inputs in one currency and supplied monthly
+return samples for offline analysis. Ask for missing assumptions. Do not
+estimate FX or taxes. Report plan success and each goal's affordability
+separately. If `planner_forecast` is unavailable, refer the household case
+to Planner. Keep portfolio-only questions on the routes above.
